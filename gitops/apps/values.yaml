@@ -216,13 +216,17 @@ addons:
       test: {enabled: false}
       ruler: {enabled: false}
 
+  # Single-binary Tempo. The chart moved from grafana/helm-charts (where it is
+  # deprecated) to grafana-community. Chart 3.x runs Tempo 3, which replaces the
+  # ingester and compactor with a live-store and a backend scheduler/worker; the
+  # chart renders `tempo.retention` into the new compaction settings.
   tempo:
     enabled: true
     wave: -2
     namespace: monitoring
-    repoURL: https://grafana.github.io/helm-charts
+    repoURL: https://grafana-community.github.io/helm-charts
     chart: tempo
-    version: 1.24.4
+    version: 3.2.1
     values:
       fullnameOverride: tempo
       persistence: {enabled: true, size: 5Gi}
