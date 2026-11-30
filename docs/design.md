@@ -229,8 +229,9 @@ Known gaps after week 4:
   exemplar dots; its slow requests are found through the Tempo table instead.
 - Loki and Tempo store on a local volume everywhere. The S3 bucket and IRSA role
   for Loki exist in Terraform, but switching to them needs an AWS session to test.
-- The single-binary `grafana/tempo` chart is marked deprecated upstream. It
-  still works at the pinned version; moving to its successor is a follow-up.
+- The single-binary `grafana/tempo` chart was marked deprecated upstream. Since
+  the week-7 buffer, Tempo comes from its successor, `grafana-community/tempo`
+  (chart 3.x, Tempo 3).
 
 ## 10. Chaos (week 5)
 
