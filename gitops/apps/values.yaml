@@ -16,7 +16,10 @@ storageClass:
 #   -2 admission control, the telemetry backends, and Chaos Mesh
 #   -1 policies, before any workload pod exists; SLO rules and dashboards
 #    0 data stores, 1 catalog, 2 what depends on it, 3 load
-#
+# Telemetry path (gitops/README.md#observability):
+#   service --OTLP--> otel-agent (DaemonSet, same node) --OTLP--> otel-gateway
+#   otel-gateway --> Prometheus (metrics, OTLP receiver), Tempo (traces), Loki (logs)
+#   otel-agent also reads container stdout from the node, so logs need no SDK.
 
 addons:
   kube-prometheus-stack:
