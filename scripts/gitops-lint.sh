@@ -21,7 +21,7 @@ for chart in $CHARTS; do
   "$HELM" template "$chart" "gitops/charts/$chart" --namespace shopsearch | conform
 done
 
-for env in kind aws oci; do
+for env in kind aws azure oci; do
   echo "==> apps for $env"
   "$HELM" template root gitops/apps -f "gitops/apps/values-$env.yaml" | conform
 done

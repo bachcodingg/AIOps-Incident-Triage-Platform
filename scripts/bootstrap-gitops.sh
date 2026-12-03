@@ -3,7 +3,7 @@
 # `kubectl apply` in the project; everything after it comes from gitops/.
 # It also creates the secrets Git must not hold.
 #
-#   ENVIRONMENT        kind | aws | oci, selects gitops/apps/values-<env>.yaml
+#   ENVIRONMENT        kind | aws | azure | oci, selects gitops/apps/values-<env>.yaml
 #   REVISION           Git branch ArgoCD follows
 #   LOCAL_IMAGES       true to run images built on this machine (kind only)
 #   ALERT_WEBHOOK_URL  optional Discord or Slack webhook for SLO alerts

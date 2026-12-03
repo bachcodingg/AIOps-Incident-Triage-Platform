@@ -48,7 +48,7 @@ Five layers, one control loop. Code reaches the cluster only through Git and
 | Layer | Contents |
 |---|---|
 | Workload | `gateway` (TypeScript/Fastify), `search-api` (Python/FastAPI), `catalog` (Java/Quarkus), `indexer` (Python worker), PostgreSQL, Redis |
-| Platform | kind locally; Terraform modules for OCI (k3s VM) and AWS EKS; ArgoCD, Argo Rollouts, Kyverno, External Secrets |
+| Platform | kind locally; Terraform modules for OCI (k3s VM) and AWS EKS, and an Azure AKS port (stretch); ArgoCD, Argo Rollouts, Kyverno, External Secrets |
 | Observability | OpenTelemetry SDKs and Collector, Prometheus, Alertmanager, Grafana, Loki, Tempo, Sloth |
 | Chaos | Chaos Mesh, deliberately broken releases, `chaos-runner` writing sealed ground truth |
 | AIOps | detectors (threshold, burn-rate, anomaly), correlator, triage agent, rule-RCA baseline, remediator |
@@ -156,12 +156,14 @@ it is repeatable and cheap.
 | Dev, chaos, dataset recording | kind on the laptop | 0 |
 | Always-on demo | OCI Always Free Ampere A1 VM running k3s, built with Terraform's OCI provider | 0 |
 | AWS proof | EKS from the same Terraform style, 2–3 recorded sessions on AWS free-plan credits, `make destroy` after each | 0 (credits) |
+| Azure port (stretch) | AKS from the same Terraform style (`make aks`, `make aks-destroy`): free control plane tier, two on-demand D2as_v5 nodes, no NAT gateway. Validated offline only ([infra/README.md](../infra/README.md#the-aks-port)) | only if a session is run |
 | CI and registry | GitHub Actions + GHCR on a public repo | 0 |
 | LLM for tuning | local open-weight model via Ollama, or a free-tier API | 0 |
 | LLM for final A1 runs | one paid model, 40 incidents x 3 seeds, hard spend cap in the provider console | 5–10 |
 
 Consequence for claims: the CV says "Terraform modules for AWS EKS and OCI",
-not "operated EKS in production". kind realism gap is addressed by re-running
+not "operated EKS in production"; the AKS port adds "and an AKS port", nothing
+more, until a session has run. kind realism gap is addressed by re-running
 10 test incidents on EKS in one session and reporting both.
 
 Local resource note: the full stack (workload, ArgoCD, Prometheus, Grafana,

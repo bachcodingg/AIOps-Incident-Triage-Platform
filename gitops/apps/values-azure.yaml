@@ -1,0 +1,13 @@
+# AKS, the plan's stretch goal (infra/README.md#the-aks-port). AKS bundles
+# metrics-server in kube-system, and its default StorageClass (managed-csi,
+# Azure Disk) is used as is, so the only change is a public gateway. Its load
+# balancer and disks live in the node resource group, which AKS deletes with
+# the cluster.
+addons:
+  metrics-server:
+    enabled: false
+
+workload:
+  gateway:
+    values:
+      service: {type: LoadBalancer}
