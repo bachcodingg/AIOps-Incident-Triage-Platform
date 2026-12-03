@@ -3,8 +3,9 @@
 # the cluster cannot get the identity's token. Each grant is scoped to one
 # vault or one container, not to the resource group.
 #
-# Like their AWS twins these wait for the first cloud session: Loki keeps its
-# chunks on a volume and External Secrets is not installed yet (gitops/README.md).
+# `make aks` hands Loki's identity, account and container to the root
+# Application (gitops/apps/values.yaml, logStorage). External Secrets' identity
+# waits, like its AWS twin, until External Secrets is installed (gitops/README.md).
 # The remediator has no cloud identity: the live loop runs beside the cluster
 # with the operator's credentials (docs/design.md, section 13).
 

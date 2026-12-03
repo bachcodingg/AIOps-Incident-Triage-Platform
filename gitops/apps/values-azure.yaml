@@ -3,6 +3,10 @@
 # Azure Disk) is used as is, so the only change is a public gateway. Its load
 # balancer and disks live in the node resource group, which AKS deletes with
 # the cluster.
+# Loki's chunks go to the iam module's blob container, through its workload
+# identity. `make aks` passes the account, container and client id.
+logStorage: {type: azure}
+
 addons:
   metrics-server:
     enabled: false

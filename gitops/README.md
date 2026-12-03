@@ -154,7 +154,7 @@ flowchart LR
 |---|---|---|---|
 | traces | OTel SDK, OTLP to the node's agent | Tempo | 7 days |
 | metrics | OTel SDK, OTLP, every 15 s | Prometheus, through its OTLP receiver | 7 days, 4 GB |
-| logs | JSON lines on stdout, read from the node | Loki, with `trace_id` as structured metadata | 7 days |
+| logs | JSON lines on stdout, read from the node | Loki, with `trace_id` as structured metadata; on its volume, or in S3 or Azure Blob storage on the clouds ([below](#loki-on-object-storage)) | 7 days |
 | service graph | derived from traces | Prometheus (`traces_service_graph_*`) | 7 days |
 
 The agent runs on every node, so a pod always sends to its own node
@@ -223,10 +223,32 @@ They are JSON files in [`observability/files/dashboards/`](observability/files/d
 loaded by Grafana's sidecar. Grafana does not allow saving changes to them:
 export the edited dashboard as JSON and commit it.
 
+### Loki on object storage
+
+On kind and OCI, Loki keeps chunks and index on its volume. On EKS and AKS it
+uses the bucket or blob container that the `iam` module creates, reached through
+an identity bound to Loki's service account (`monitoring/loki`), with no key
+anywhere:
+
+| | EKS | AKS |
+|---|---|---|
+| Store | S3 bucket `incidentlens-loki-*`, chunks expire after 14 days | blob container `chunks`, same expiry |
+| Identity | IRSA role `incidentlens-loki`, annotated on the service account | workload identity `incidentlens-loki`, client id annotated on the service account, pod label `azure.workload.identity/use` |
+
+The names come from Terraform, not Git. `make cloud` and `make aks` read the
+`iam` unit's outputs and pass them to the root Application as `logStorage.*`
+parameters (`scripts/bootstrap-gitops.sh`); `values-aws.yaml` and
+`values-azure.yaml` only choose the type. `templates/_helpers.tpl` then turns
+Loki's storage, schema and compactor to that store. Every session starts from
+an empty cluster, so the schema period is switched in place rather than
+followed by a new one. The volume stays: Loki keeps its write-ahead log and
+index cache there.
+
 ### Not done yet
 
 - **External Secrets.** The bootstrap script creates the two secrets (Grafana
   admin, alert webhook). External Secrets with AWS Secrets Manager waits for the
   first recorded EKS session, where it can be tested.
-- **Loki on S3.** The bucket and IRSA role exist in Terraform; Loki uses a local
-  volume until the same EKS session.
+- **Loki on object storage, on a real cloud.** The wiring
+  ([above](#loki-on-object-storage)) renders and is linted; the first EKS or AKS
+  session is its test.

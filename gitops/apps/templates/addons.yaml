@@ -1,5 +1,9 @@
 {{- range $name, $addon := .Values.addons }}
 {{- if $addon.enabled }}
+{{- $values := $addon.values }}
+{{- if and (eq $name "loki") $.Values.logStorage.bucket }}
+{{- $values = mergeOverwrite (deepCopy $addon.values) (include "apps.lokiObjectStorage" (dict "storage" $.Values.logStorage "base" $addon.values) | fromYaml) }}
+{{- end }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -22,7 +26,7 @@ spec:
     helm:
       releaseName: {{ $name }}
       valuesObject:
-        {{- toYaml $addon.values | nindent 8 }}
+        {{- toYaml $values | nindent 8 }}
   {{- with $addon.ignoreDifferences }}
   ignoreDifferences:
     {{- toYaml . | nindent 4 }}
