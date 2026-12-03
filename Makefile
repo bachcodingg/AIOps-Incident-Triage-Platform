@@ -415,7 +415,7 @@ gitops-lint: tools ## Lint and schema-check the charts, and unit test the polici
 	  HELM=$(HELM) CHARTS="$(CHARTS)" scripts/gitops-lint.sh
 
 # --- Terraform checks, no cloud account needed ----------------------------------
-TF_MODULES := $(wildcard infra/modules/aws/*) $(wildcard infra/modules/oci/*) infra/modules/kind
+TF_MODULES := $(wildcard infra/modules/aws/*) $(wildcard infra/modules/azure/*) $(wildcard infra/modules/oci/*) infra/modules/kind
 
 .PHONY: infra-test
 infra-test: ## Validate every Terraform module and run its offline tests
@@ -470,3 +470,44 @@ destroy: tools aws-account ## Remove the EKS environment and prove nothing billa
 .PHONY: verify-destroyed
 verify-destroyed: aws-account ## Ask AWS whether anything billable is still running
 	CLUSTER=$(CLUSTER) scripts/verify-destroyed.sh
+
+# --- Azure (AKS) session: the plan's stretch goal, same shape as the AWS one ----
+# ADMIN_CIDR and BUDGET_ALERT_EMAIL as above. Needs az, logged in, and kubelogin
+# (`az aks install-cli`), because the cluster accepts Entra ID sign-in only.
+AZURE_UNITS_EXCLUDED := --filter '!./state'
+AZURE_SUBSCRIPTION = export ARM_SUBSCRIPTION_ID=$$(az account show --query id --output tsv)
+
+.PHONY: azure-account
+azure-account:
+	@az account show --query id --output tsv >/dev/null
+
+.PHONY: aks-bootstrap
+aks-bootstrap: azure-account ## Once per subscription: state account, budget alerts, CI identity
+	$(AZURE_SUBSCRIPTION); \
+	cd infra/live/azure/state && terragrunt run --non-interactive -- apply -auto-approve; \
+	cd ../budget && terragrunt run --non-interactive -- apply -auto-approve; \
+	cd ../ci && terragrunt run --non-interactive -- apply -auto-approve
+
+.PHONY: aks-plan
+aks-plan: azure-account ## Show what `make aks` would change
+	$(AZURE_SUBSCRIPTION); \
+	cd infra/live/azure && terragrunt run --all --non-interactive $(AZURE_UNITS_EXCLUDED) -- plan
+
+.PHONY: aks
+aks: tools azure-account ## Build the AKS environment and hand it to ArgoCD
+	@start=$$(date +%s); \
+	$(AZURE_SUBSCRIPTION); \
+	(cd infra/live/azure && terragrunt run --all --non-interactive $(AZURE_UNITS_EXCLUDED) -- apply); \
+	az aks get-credentials --resource-group $(CLUSTER) --name $(CLUSTER) --context aks-$(CLUSTER) --overwrite-existing; \
+	kubelogin convert-kubeconfig --login azurecli --context aks-$(CLUSTER); \
+	ENVIRONMENT=azure REVISION=main CONTEXT=aks-$(CLUSTER) KUBECTL=$(KUBECTL) HELM=$(HELM) scripts/bootstrap-gitops.sh; \
+	echo "make aks finished in $$(( $$(date +%s) - start ))s. Run make aks-destroy when you are done."
+
+.PHONY: aks-destroy
+aks-destroy: azure-account ## Remove the AKS environment and prove nothing billable is left
+	$(AZURE_SUBSCRIPTION); \
+	CLUSTER=$(CLUSTER) scripts/aks-destroy.sh
+
+.PHONY: aks-verify-destroyed
+aks-verify-destroyed: azure-account ## Ask Azure whether anything billable is still running
+	CLUSTER=$(CLUSTER) scripts/aks-verify-destroyed.sh

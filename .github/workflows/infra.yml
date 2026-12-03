@@ -19,8 +19,10 @@ env:
   TERRAGRUNT_VERSION: v1.2.1
   CHECKOV_VERSION: 3.4.3
   # Terragrunt needs these to render the units. They are placeholders: nothing
-  # here talks to a cloud account unless AWS_PLAN_ROLE_ARN is configured.
+  # here talks to a cloud account unless AWS_PLAN_ROLE_ARN or
+  # AZURE_PLAN_CLIENT_ID is configured.
   AWS_ACCOUNT_ID: "123456789012"
+  ARM_SUBSCRIPTION_ID: 00000000-0000-0000-0000-000000000000
   ADMIN_CIDR: 203.0.113.10/32
   BUDGET_ALERT_EMAIL: alerts@example.com
   OCI_COMPARTMENT_OCID: ocid1.compartment.oc1..placeholder
@@ -77,11 +79,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write # keyless AWS access through OIDC
+      id-token: write # keyless AWS and Azure access through OIDC
       pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
       PLAN_ROLE: ${{ vars.AWS_PLAN_ROLE_ARN }}
+      AZURE_PLAN_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -104,22 +107,43 @@ jobs:
           chmod +x /usr/local/bin/terragrunt
           export AWS_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
           terragrunt run --all --non-interactive --filter '!./state' -- plan -no-color -lock=false > "$GITHUB_WORKSPACE/plan.txt" 2>&1
+      - name: Real plan against Azure
+        if: env.AZURE_PLAN_CLIENT_ID != ''
+        working-directory: infra/live/azure
+        env:
+          # The azurerm provider and backend exchange GitHub's OIDC token for an
+          # Entra ID token of the plan identity (infra/modules/azure/ci).
+          ARM_USE_OIDC: "true"
+          ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+          ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          if ! command -v terragrunt >/dev/null; then
+            curl -fsSLo /usr/local/bin/terragrunt "https://github.com/gruntwork-io/terragrunt/releases/download/${TERRAGRUNT_VERSION}/terragrunt_linux_amd64"
+            chmod +x /usr/local/bin/terragrunt
+          fi
+          terragrunt run --all --non-interactive --filter '!./state' -- plan -no-color -lock=false > "$GITHUB_WORKSPACE/azure-plan.txt" 2>&1
       - name: Comment on the pull request
         run: |
           {
             echo '### Terraform'
             echo
-            if [ -f plan.txt ]; then
-              echo 'Plan against the real AWS account:'
+            # GitHub caps a comment at 65536 characters, shared by both plans.
+            for cloud in AWS Azure; do
+              file=plan.txt; [ "$cloud" = Azure ] && file=azure-plan.txt
+              [ -f "$file" ] || continue
+              echo "Plan against the real $cloud account:"
               echo
-              echo '<details><summary>plan</summary>'
+              echo "<details><summary>$cloud plan</summary>"
               echo
               echo '```'
-              tail -c 55000 plan.txt
+              tail -c 27000 "$file"
               echo '```'
               echo '</details>'
-            else
-              echo 'No real plan: the `AWS_PLAN_ROLE_ARN` repository variable is not set (see infra/README.md). Offline results on mocked providers:'
+              echo
+            done
+            if [ ! -f plan.txt ] && [ ! -f azure-plan.txt ]; then
+              echo 'No real plan: neither the `AWS_PLAN_ROLE_ARN` nor the `AZURE_PLAN_CLIENT_ID` repository variable is set (see infra/README.md). Offline results on mocked providers:'
               echo
               echo '```'
               grep -E '^==>|^Success!|^Failure!' infra-test.txt

@@ -122,7 +122,7 @@ wrong in at least half its runs on the test set.
 | Path | What |
 |---|---|
 | [`services/`](services/) | ShopSearch: gateway, search-api, catalog, indexer |
-| [`infra/`](infra/) | Terraform modules for AWS EKS and OCI, Terragrunt environments, kind |
+| [`infra/`](infra/) | Terraform modules for AWS EKS and OCI, an Azure AKS port, Terragrunt environments, kind |
 | [`gitops/`](gitops/) | Helm charts, ArgoCD app-of-apps, Argo Rollouts canaries, Kyverno policies, SLOs and dashboards |
 | [`chaos/`](chaos/) | fault catalog (F01–F14), Chaos Mesh experiments, and `chaos-runner`, which injects them and seals the ground truth |
 | [`aiops/`](aiops/) | telemetry recorder, detectors and correlator (week 6), triage agent and rule baseline (week 8), remediator, live loop and console (week 9) |
@@ -142,6 +142,7 @@ wrong in at least half its runs on the test set.
 - [ ] **Week 9 — Remediation and console:** a live loop on the cluster (detect, correlate, triage, decide), a remediator with its own narrow RBAC (rollback through Argo Rollouts or ArgoCD, restart, scale out), automatic only for a canary in progress and one approval for the rest, a React console with evidence, Grafana links and a hash-chained audit log, and `make mttr` for the live test. Code done and tested; the 10-incident live test and the video need a running cluster ([design](docs/design.md#13-remediation-and-the-console-week-9))
 - [ ] **Week 10 — Evaluation runs (gate G3):** `make eval-final` runs every detector and triage variant on the locked test set once, 3 seeds, under one spending cap, after writing a G3 lock with the hash of every prompt, model, detector and scorer (a resumed run refuses a changed system, and CI fails a change to a frozen file); `make results` writes eval/results.md, the charts and this README's table: targets met or missed, bootstrap CIs over incidents, McNemar A1 vs B2, ablations, confusion by fault type. Code done and tested on synthetic data; the run waits for the gate G2 dataset ([design](docs/design.md#14-evaluation-runs-week-10))
 - [ ] **Week 11 — Write-up:** this README in the plan's order (results, demo, architecture, quickstart, links, what did not work), a blog draft, the demo shot list and `make demo-fault`, `make postmortem` drafting blameless postmortems from a live test's audit log and labels, and `make writeup`, which fills every number in the README, the blog and the CV entry from eval/results.json, checked in CI. Waits for the numbers, like weeks 8 to 10; the video, the postmortems' analysis and publishing are by hand ([design](docs/design.md#15-write-up-week-11))
+- [x] **Stretch — Azure AKS port (code):** the plan's optional goal, the same Terraform style on AKS: state, network, cluster (Entra ID sign-in only, workload identity, capped control plane logs), workload identities, budget and a keyless CI identity, with offline tests, lint and an optional real plan on pull requests; `make aks` and `make aks-destroy`. Like week 2, nothing has been applied to a real subscription yet ([the AKS port](infra/README.md#the-aks-port))
 
 ## Cost
 

@@ -1,15 +1,16 @@
 # infra/
 
 Infrastructure as code. Three environments share one workflow, and only one of
-them costs money.
+them costs money. A fourth, the AKS port, is the plan's stretch goal.
 
 | Path | What |
 |---|---|
 | [`kind/cluster.yaml`](kind/cluster.yaml) | local kind cluster, used by `make up` and by the `dev` environment |
 | [`modules/aws/`](modules/aws/) | `state`, `network`, `cluster`, `registry`, `iam`, `budget`, `ci` |
+| [`modules/azure/`](modules/azure/) | `state`, `network`, `cluster`, `iam`, `budget`, `ci`: the [AKS port](#the-aks-port) |
 | [`modules/oci/`](modules/oci/) | `state`, `k3s` (one Always Free Ampere A1 VM) |
 | [`modules/kind/`](modules/kind/) | wraps the kind CLI for the `dev` environment |
-| [`live/`](live/) | Terragrunt units: `dev` (kind), `aws` (EKS, recorded sessions only), `oci` (always-on demo) |
+| [`live/`](live/) | Terragrunt units: `dev` (kind), `aws` (EKS, recorded sessions only), `oci` (always-on demo), `azure` (AKS port) |
 
 ## Module boundaries
 
@@ -34,7 +35,7 @@ the last three alone.
 | `terraform validate`, `terraform test` on mocked providers | passes offline, in CI ([`infra.yml`](../.github/workflows/infra.yml)) |
 | `terraform fmt`, `tflint`, `checkov` | passes in CI; every checkov skip has its reason next to it in the code |
 | `terragrunt hcl validate`, rendering each unit | passes in CI |
-| `terraform apply` on AWS or OCI | **not run yet**: it needs a credit-funded session |
+| `terraform apply` on AWS, OCI or Azure | **not run yet**: it needs a credit-funded session |
 | "builds from zero in under 25 minutes, destroys cleanly" | **not measured yet** |
 
 Mocked tests prove the logic of the modules: who can assume which role, which
@@ -101,6 +102,82 @@ export SSH_PUBLIC_KEY="$(cat ~/.ssh/id_ed25519.pub)"
 
 Authentication comes from `~/.oci/config`. A1 capacity is sometimes unavailable
 in busy regions, in which case `apply` fails and has to be retried.
+
+## The AKS port
+
+The plan lists "the same Terraform on AKS" as an optional stretch, first on the
+list of scope cuts. It is here as code with the same checks as the AWS modules:
+`terraform validate` and `terraform test` on a mocked provider, `fmt`,
+`tflint` with the azurerm ruleset, `checkov` with a reason for every skip, and
+`terragrunt hcl validate`. Nothing has been applied to a real subscription.
+
+```bash
+az login
+az aks install-cli                 # kubelogin: the cluster takes Entra ID sign-in only
+export ADMIN_CIDR="$(curl -fsS https://checkip.amazonaws.com)/32"
+export BUDGET_ALERT_EMAIL=you@example.com
+
+make aks-bootstrap   # once per subscription: state account, budget alerts, CI identity
+make aks-plan        # look before you spend
+make aks             # AKS plus ArgoCD, with gitops/apps/values-azure.yaml
+make aks-destroy     # always, and it proves nothing billable is left
+```
+
+```mermaid
+flowchart LR
+  state[state<br/>storage account, blob lease lock] -.->|backend for| all((all other units))
+  network[network<br/>resource group, VNet] --> cluster[cluster<br/>AKS, OIDC issuer, logs]
+  network --> iam
+  cluster --> iam[iam<br/>workload identities, Key Vault, Loki storage]
+  ci[ci<br/>GitHub OIDC plan identity]
+  budget
+```
+
+| | EKS | AKS |
+|---|---|---|
+| State lock | DynamoDB table | blob lease, built into the azurerm backend |
+| Who may use the cluster | access entries; the creator is admin | Entra ID only, local accounts off; Azure RBAC, the creator gets *RBAC Cluster Admin* |
+| Pods to cloud APIs | IRSA roles | workload identities with one federated credential per service account |
+| Nodes | 2 spot nodes from 4 instance types | 2 on-demand D2as_v5 nodes (2 vCPU, 8 GiB) |
+| Outbound traffic | one NAT gateway | the cluster's Standard load balancer, no NAT gateway |
+| Control plane logs | CloudWatch, 7 days | Log Analytics, 30 days (the minimum) and 0.5 GB a day at most |
+| What Kubernetes creates | load balancers and volumes outside Terraform, cleaned up before `destroy` | all in the `incidentlens-nodes` group, which AKS deletes with the cluster |
+| Leftover check | `make verify-destroyed` | `make aks-verify-destroyed`: no cluster, neither resource group |
+
+Decisions:
+
+- **On-demand nodes, not spot.** AKS taints every spot pool with
+  `kubernetes.azure.com/scalesetpriority=spot:NoSchedule`, and the taint cannot
+  be removed. Every chart in `gitops/` would need a toleration, or a mutating
+  policy would have to add one, for a saving of a few cents per session hour.
+- **One node pool.** A separate system pool is the AKS recommendation, and it
+  would add a third node to every session.
+- **A user-assigned control plane identity.** It needs *Network Contributor*
+  on the node subnet before the cluster exists, which a system-assigned
+  identity cannot have.
+- **No Container Insights.** Loki already holds the container logs; a second
+  copy would be billed per GB. Only control plane logs go to Log Analytics.
+- **No shared keys.** Both storage accounts accept Entra ID tokens only, so
+  state access is a role assignment that can be audited and revoked.
+- **Global names from the subscription.** Storage account and Key Vault names
+  are global; six characters of the subscription ID's hash keep them unique and
+  stable across sessions, without a random provider.
+- **Budgets in the billing currency.** Azure budgets have no currency of their
+  own, and their thresholds are percentages: 20 and 50 become 40 % and 100 % of
+  50. Some sponsored and student offers have no Cost Management budgets; they
+  have a hard spending limit instead, and the `budget` unit can be skipped there.
+
+For a real `terraform plan` on pull requests, after `make aks-bootstrap`:
+
+```bash
+cd infra/live/azure/ci
+gh variable set AZURE_PLAN_CLIENT_ID --body "$(terragrunt output -raw client_id)"
+gh variable set AZURE_TENANT_ID --body "$(terragrunt output -raw tenant_id)"
+gh variable set AZURE_SUBSCRIPTION_ID --body "$(az account show --query id --output tsv)"
+```
+
+The identity is reached through GitHub OIDC, so no client secret is stored. It
+can read the subscription and the state blobs, and it cannot change anything.
 
 ## Decisions worth defending
 
