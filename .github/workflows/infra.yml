@@ -46,6 +46,10 @@ jobs:
           python-version: "3.13"
       - run: pip install "checkov==${CHECKOV_VERSION}"
       - run: make infra-lint
+        env:
+          # tflint --init downloads the rulesets and their attestations from the
+          # GitHub API; unauthenticated, it shares the runner IP's rate limit.
+          GITHUB_TOKEN: ${{ github.token }}
 
   test:
     name: validate and test
