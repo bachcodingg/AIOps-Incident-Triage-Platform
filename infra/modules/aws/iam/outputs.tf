@@ -6,3 +6,8 @@ output "role_arns" {
 output "loki_bucket" {
   value = aws_s3_bucket.loki.bucket
 }
+
+output "loki_role_arn" {
+  description = "Passed to the root Application as logStorage.identity by `make cloud`."
+  value       = aws_iam_role.irsa["loki"].arn
+}

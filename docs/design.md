@@ -229,8 +229,10 @@ Known gaps after week 4:
 
 - Node.js has no exemplar support yet, so the gateway's latency panel has no
   exemplar dots; its slow requests are found through the Tempo table instead.
-- Loki and Tempo store on a local volume everywhere. The S3 bucket and IRSA role
-  for Loki exist in Terraform, but switching to them needs an AWS session to test.
+- Tempo stores on a local volume everywhere. Loki does on kind and OCI; on EKS
+  and AKS it uses the `iam` module's bucket or blob container, wired after the
+  AKS port ([gitops/README.md](../gitops/README.md#loki-on-object-storage)) and
+  still untested on a real cloud.
 - The single-binary `grafana/tempo` chart was marked deprecated upstream. Since
   the week-7 buffer, Tempo comes from its successor, `grafana-community/tempo`
   (chart 3.x, Tempo 3).

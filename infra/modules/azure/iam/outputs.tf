@@ -14,3 +14,8 @@ output "loki_storage_account" {
 output "loki_container" {
   value = azurerm_storage_container.loki.name
 }
+
+output "loki_client_id" {
+  description = "Passed to the root Application as logStorage.identity by `make aks`."
+  value       = azurerm_user_assigned_identity.workload["loki"].client_id
+}

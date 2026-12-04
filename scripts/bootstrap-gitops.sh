@@ -7,6 +7,10 @@
 #   REVISION           Git branch ArgoCD follows
 #   LOCAL_IMAGES       true to run images built on this machine (kind only)
 #   ALERT_WEBHOOK_URL  optional Discord or Slack webhook for SLO alerts
+#   LOG_BUCKET         Loki's object storage, from Terraform outputs (make cloud,
+#   LOG_ACCOUNT        make aks): the S3 bucket or blob container, the Azure
+#   LOG_REGION         storage account, the AWS region, and the IRSA role ARN or
+#   LOG_IDENTITY       workload identity client id. Unset, Loki stays on its volume.
 set -euo pipefail
 
 ENVIRONMENT="${ENVIRONMENT:-kind}"
@@ -83,6 +87,10 @@ spec:
       parameters:
         - {name: revision, value: "$REVISION"}
         - {name: localImages, value: "$LOCAL_IMAGES"}
+        - {name: logStorage.bucket, value: "${LOG_BUCKET:-}"}
+        - {name: logStorage.account, value: "${LOG_ACCOUNT:-}"}
+        - {name: logStorage.region, value: "${LOG_REGION:-}"}
+        - {name: logStorage.identity, value: "${LOG_IDENTITY:-}"}
   syncPolicy:
     automated:
       prune: true

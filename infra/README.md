@@ -138,6 +138,7 @@ flowchart LR
 | State lock | DynamoDB table | blob lease, built into the azurerm backend |
 | Who may use the cluster | access entries; the creator is admin | Entra ID only, local accounts off; Azure RBAC, the creator gets *RBAC Cluster Admin* |
 | Pods to cloud APIs | IRSA roles | workload identities with one federated credential per service account |
+| Loki's chunks | S3 bucket | blob container ([how](../gitops/README.md#loki-on-object-storage)) |
 | Nodes | 2 spot nodes from 4 instance types | 2 on-demand D2as_v5 nodes (2 vCPU, 8 GiB) |
 | Outbound traffic | one NAT gateway | the cluster's Standard load balancer, no NAT gateway |
 | Control plane logs | CloudWatch, 7 days | Log Analytics, 30 days (the minimum) and 0.5 GB a day at most |

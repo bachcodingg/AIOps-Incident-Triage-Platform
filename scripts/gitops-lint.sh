@@ -26,6 +26,21 @@ for env in kind aws azure oci; do
   "$HELM" template root gitops/apps -f "gitops/apps/values-$env.yaml" | conform
 done
 
+# Loki on object storage, with the parameters `make cloud` and `make aks` pass.
+echo "==> apps for aws, Loki on S3"
+"$HELM" template root gitops/apps -f gitops/apps/values-aws.yaml \
+  --set logStorage.bucket=incidentlens-loki-test,logStorage.region=eu-central-1 \
+  --set logStorage.identity=arn:aws:iam::123456789012:role/incidentlens-loki | conform
+echo "==> apps for azure, Loki on Blob storage"
+"$HELM" template root gitops/apps -f gitops/apps/values-azure.yaml \
+  --set logStorage.bucket=chunks,logStorage.account=incidentlenslokiabc123 \
+  --set logStorage.identity=00000000-0000-0000-0000-000000000000 | conform
+# Without a type, a bucket is a mistake, not a silent fallback to the volume.
+if "$HELM" template root gitops/apps -f gitops/apps/values-kind.yaml --set logStorage.bucket=x >/dev/null 2>&1; then
+  echo "a bucket without logStorage.type must fail to render" >&2
+  exit 1
+fi
+
 echo "==> observability"
 "$HELM" lint --quiet gitops/observability
 "$HELM" template observability gitops/observability --namespace monitoring | conform

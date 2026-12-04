@@ -11,6 +11,18 @@ storageClass:
   create: false
   name: gp3
 
+# Loki's chunks in object storage instead of on its volume (templates/_helpers.tpl).
+# The cloud's values file sets the type; `make cloud` and `make aks` fill the
+# rest from Terraform outputs, through the root Application's parameters
+# (scripts/bootstrap-gitops.sh). With no bucket, as on kind and OCI, Loki keeps
+# everything on its volume.
+logStorage:
+  type: ""      # s3 (values-aws.yaml) or azure (values-azure.yaml)
+  bucket: ""    # S3 bucket, or Azure blob container
+  account: ""   # Azure storage account
+  region: ""    # AWS region
+  identity: ""  # IRSA role ARN, or the workload identity's client id
+
 # Sync waves run in order, and each waits for the previous one to be healthy:
 #   -3 operators whose CRDs the workload needs
 #   -2 admission control, the telemetry backends, and Chaos Mesh

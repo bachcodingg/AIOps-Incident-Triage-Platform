@@ -459,6 +459,9 @@ cloud: tools aws-account ## Build the EKS environment and hand it to ArgoCD
 	export AWS_ACCOUNT_ID=$$(aws sts get-caller-identity --query Account --output text); \
 	(cd infra/live/aws && terragrunt run --all --non-interactive $(AWS_UNITS_EXCLUDED) -- apply); \
 	aws eks update-kubeconfig --name $(CLUSTER) --alias eks-$(CLUSTER); \
+	export LOG_BUCKET=$$(cd infra/live/aws/iam && terragrunt output -raw loki_bucket); \
+	export LOG_IDENTITY=$$(cd infra/live/aws/iam && terragrunt output -raw loki_role_arn); \
+	export LOG_REGION=$${AWS_REGION:-eu-central-1}; \
 	ENVIRONMENT=aws REVISION=main CONTEXT=eks-$(CLUSTER) KUBECTL=$(KUBECTL) HELM=$(HELM) scripts/bootstrap-gitops.sh; \
 	echo "make cloud finished in $$(( $$(date +%s) - start ))s. Run make destroy when you are done."
 
@@ -500,6 +503,9 @@ aks: tools azure-account ## Build the AKS environment and hand it to ArgoCD
 	(cd infra/live/azure && terragrunt run --all --non-interactive $(AZURE_UNITS_EXCLUDED) -- apply); \
 	az aks get-credentials --resource-group $(CLUSTER) --name $(CLUSTER) --context aks-$(CLUSTER) --overwrite-existing; \
 	kubelogin convert-kubeconfig --login azurecli --context aks-$(CLUSTER); \
+	export LOG_BUCKET=$$(cd infra/live/azure/iam && terragrunt output -raw loki_container); \
+	export LOG_ACCOUNT=$$(cd infra/live/azure/iam && terragrunt output -raw loki_storage_account); \
+	export LOG_IDENTITY=$$(cd infra/live/azure/iam && terragrunt output -raw loki_client_id); \
 	ENVIRONMENT=azure REVISION=main CONTEXT=aks-$(CLUSTER) KUBECTL=$(KUBECTL) HELM=$(HELM) scripts/bootstrap-gitops.sh; \
 	echo "make aks finished in $$(( $$(date +%s) - start ))s. Run make aks-destroy when you are done."
 
