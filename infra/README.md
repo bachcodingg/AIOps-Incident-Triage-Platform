@@ -69,8 +69,8 @@ make destroy           # always, and it proves nothing billable is left
 `make destroy` removes what Kubernetes created first (load balancers, volumes),
 because Terraform does not know about them and they would keep the VPC alive.
 It then asks AWS directly through `scripts/verify-destroyed.sh`, and fails if an
-EKS cluster, instance, NAT gateway, elastic IP, load balancer or tagged volume
-remains. Run that check alone with `make verify-destroyed`.
+EKS cluster, instance, NAT gateway, elastic IP, load balancer, tagged volume or
+secret remains. Run that check alone with `make verify-destroyed`.
 
 Budget alerts fire at 20 and 50 USD of actual spend. A budget alerts, it does
 not stop anything.
@@ -139,6 +139,7 @@ flowchart LR
 | Who may use the cluster | access entries; the creator is admin | Entra ID only, local accounts off; Azure RBAC, the creator gets *RBAC Cluster Admin* |
 | Pods to cloud APIs | IRSA roles | workload identities with one federated credential per service account |
 | Loki's chunks | S3 bucket | blob container ([how](../gitops/README.md#loki-on-object-storage)) |
+| Secrets | Secrets Manager | Key Vault ([how](../gitops/README.md#secrets)) |
 | Nodes | 2 spot nodes from 4 instance types | 2 on-demand D2as_v5 nodes (2 vCPU, 8 GiB) |
 | Outbound traffic | one NAT gateway | the cluster's Standard load balancer, no NAT gateway |
 | Control plane logs | CloudWatch, 7 days | Log Analytics, 30 days (the minimum) and 0.5 GB a day at most |

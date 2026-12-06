@@ -186,7 +186,7 @@ Changes to the original plan, and why:
 | Services expose `/metrics` now; OpenTelemetry follows in week 4 | same reason; gateway and search-api already use the OTel metric names, so those queries survive the swap, while catalog's change with it |
 | Canary fails on a rise over the stable release as well as on the SLO | F03 adds 250 ms, which fits under the 300 ms SLO |
 | Canary weights are nominal | no traffic router, so Rollouts splits by replica count |
-| External Secrets waits for week 4 | CloudNativePG generates the only secret so far |
+| External Secrets waits | CloudNativePG generates the only secret so far. Added after the AKS port, for EKS and AKS ([gitops/README.md](../gitops/README.md#secrets)) |
 | Policies use Kyverno's CEL types, not `ClusterPolicy` (week 7) | Kyverno 1.19 deprecates `ClusterPolicy`; the CEL types match on a namespace selector and say which image or container failed |
 
 ## 9. Observability (week 4)
@@ -216,7 +216,7 @@ flowchart LR
 | Logs stay on stdout as JSON; the agent tails them | logs survive a crash loop (F01) and need no logging SDK, which is still unstable in Python and Node |
 | The indexer continues the catalog's trace through `traceparent` on the change event | a write and the index update it causes are one trace |
 | Sloth runs in-cluster on a `PrometheusServiceLevel` | the spec in Git is the source; no generated file can drift |
-| Secrets (Grafana admin, alert webhook) come from the bootstrap script | nothing sensitive in Git; External Secrets waits for the first AWS session, where it can be tested |
+| Secrets (Grafana admin, alert webhook) come from the bootstrap script | nothing sensitive in Git. On EKS and AKS the script writes them to the cloud's secret store and External Secrets copies them in ([how](../gitops/README.md#secrets)); on kind that would be three more pods to copy two secrets |
 | Cost dashboard uses requests x list price | there is no bill on kind; the estimate shows what EKS would charge |
 
 **Gate G1** is `make obs-test` (also in CI): a product lookup sent with a known

@@ -51,3 +51,26 @@ singleBinary:
     azure.workload.identity/use: "true"
 {{- end }}
 {{- end -}}
+
+{{/*
+External Secrets values that bind its service account to the cloud identity
+allowed to read the secret store: an IRSA role on EKS, a workload identity on
+AKS. Used when secretStore.identity is set (values.yaml, secretStore).
+*/}}
+{{- define "apps.externalSecretsIdentity" -}}
+{{- if not (has .type (list "aws" "azure")) -}}
+{{- fail (printf "secretStore.type must be aws or azure when secretStore.identity is set, not %q" .type) -}}
+{{- end -}}
+serviceAccount:
+  annotations:
+    {{- if eq .type "aws" }}
+    eks.amazonaws.com/role-arn: {{ .identity | quote }}
+    {{- else }}
+    azure.workload.identity/client-id: {{ .identity | quote }}
+    {{- end }}
+{{- if eq .type "azure" }}
+# The webhook injects the federated token only into pods with this label.
+podLabels:
+  azure.workload.identity/use: "true"
+{{- end }}
+{{- end -}}

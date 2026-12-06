@@ -6,6 +6,10 @@ storageClass: {create: true, name: gp3}
 # `make cloud` passes the bucket, region and role ARN.
 logStorage: {type: s3}
 
+# Secrets come from Secrets Manager, read through External Secrets' IRSA role.
+# `make cloud` passes the role ARN, region and name prefix.
+secretStore: {type: aws}
+
 addons:
   kube-prometheus-stack:
     values:

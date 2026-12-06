@@ -6,9 +6,10 @@ installs ArgoCD and one root Application, nothing is applied by hand.
 | Path | What |
 |---|---|
 | [`bootstrap/`](bootstrap/) | ArgoCD values: the one install that cannot come from ArgoCD |
-| [`apps/`](apps/) | app-of-apps chart, plus `values-{kind,aws,oci}.yaml` per environment |
+| [`apps/`](apps/) | app-of-apps chart, plus `values-{kind,aws,azure,oci}.yaml` per environment |
 | [`charts/`](charts/) | one Helm chart per service, built on the shared `service-lib` library chart |
 | [`observability/`](observability/) | SLOs (Sloth), static-threshold rules, alert routing and the Grafana dashboards |
+| [`secrets/`](secrets/) | what External Secrets copies from the cloud's secret store (EKS and AKS only) |
 | [`policies/`](policies/) | Kyverno admission policies and their tests |
 | [`aiops/`](aiops/) | the `aiops` service account: read-only, and blind to the chaos namespace |
 
@@ -45,7 +46,8 @@ adds it back.
 
 | Wave | What | Why this early |
 |---|---|---|
-| -4 | the `gp3` StorageClass (EKS only) | Prometheus, Loki and Tempo claim volumes in the next waves |
+| -5 | external-secrets (EKS and AKS) | its CRDs; it fetches the secrets of the next wave |
+| -4 | secrets (EKS and AKS), the `gp3` StorageClass (EKS only) | Grafana needs its password to start; Prometheus, Loki and Tempo claim volumes in the next waves |
 | -3 | kube-prometheus-stack, argo-rollouts, cloudnative-pg, metrics-server, cert-manager | their CRDs and APIs; cert-manager issues Chaos Mesh's certificates |
 | -2 | kyverno, loki, tempo, otel-agent, otel-gateway, sloth, chaos-mesh | admission control and the telemetry backends, before anything sends to them; Chaos Mesh for [chaos/](../chaos/) |
 | -1 | policies, observability | policies before any workload pod; SLOs and dashboards before the first request |
@@ -244,11 +246,28 @@ an empty cluster, so the schema period is switched in place rather than
 followed by a new one. The volume stays: Loki keeps its write-ahead log and
 index cache there.
 
-### Not done yet
+### Secrets
 
-- **External Secrets.** The bootstrap script creates the two secrets (Grafana
-  admin, alert webhook). External Secrets with AWS Secrets Manager waits for the
-  first recorded EKS session, where it can be tested.
-- **Loki on object storage, on a real cloud.** The wiring
-  ([above](#loki-on-object-storage)) renders and is linted; the first EKS or AKS
-  session is its test.
+The platform has two secrets of its own, both in `monitoring`: `grafana-admin`
+and, if you set `ALERT_WEBHOOK_URL`, `alert-webhook`. On kind and OCI the
+bootstrap script creates them in the cluster. On EKS and AKS it runs
+`scripts/store-secrets.sh`, which puts them into the cloud's secret store, and
+External Secrets copies them from there:
+
+| | EKS | AKS |
+|---|---|---|
+| Store | Secrets Manager, names under `incidentlens/` | the `iam` module's Key Vault |
+| Identity | IRSA role `incidentlens-external-secrets`, reads that prefix only | workload identity `incidentlens-external-secrets`, *Key Vault Secrets User* on that vault only |
+| Who writes | whoever runs `make cloud` | whoever runs `make aks`, through *Key Vault Secrets Officer* |
+
+No value is in Git, in Terraform's state or in an Application's parameters:
+Terraform creates the empty secrets and the vault, so that `make destroy` and
+`make aks-destroy` remove them, and the script fills them in. Grafana's password
+is made once and kept. To add or change the webhook later, run `make cloud` or
+`make aks` again with `ALERT_WEBHOOK_URL` set; External Secrets refreshes hourly.
+
+### Not tested on a real cloud yet
+
+- **Loki on object storage** ([above](#loki-on-object-storage)) and **External
+  Secrets** ([above](#secrets)). Both render and are linted in CI; the first EKS
+  or AKS session is their test.

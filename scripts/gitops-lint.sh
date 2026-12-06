@@ -41,6 +41,32 @@ if "$HELM" template root gitops/apps -f gitops/apps/values-kind.yaml --set logSt
   exit 1
 fi
 
+# External Secrets, the same way: the operator and its Application, then what
+# the Application renders. One secret without an alert webhook, two with it.
+echo "==> secrets from AWS Secrets Manager"
+"$HELM" lint --quiet gitops/secrets --set type=aws,region=eu-central-1
+"$HELM" template root gitops/apps -f gitops/apps/values-aws.yaml \
+  --set secretStore.region=eu-central-1,secretStore.prefix=incidentlens/ \
+  --set secretStore.identity=arn:aws:iam::123456789012:role/incidentlens-external-secrets | conform
+"$HELM" template secrets gitops/secrets --namespace monitoring \
+  --set type=aws,region=eu-central-1,prefix=incidentlens/,alertWebhook=true | conform
+echo "==> secrets from Azure Key Vault"
+"$HELM" template root gitops/apps -f gitops/apps/values-azure.yaml \
+  --set secretStore.vaultUri=https://incidentlens-abc123.vault.azure.net/ \
+  --set secretStore.identity=00000000-0000-0000-0000-000000000000 | conform
+"$HELM" template secrets gitops/secrets --namespace monitoring \
+  --set type=azure,vaultUri=https://incidentlens-abc123.vault.azure.net/ | conform
+for values in kind oci; do
+  if "$HELM" template root gitops/apps -f "gitops/apps/values-$values.yaml" | grep external-secrets >/dev/null; then
+    echo "External Secrets must not be installed on $values" >&2
+    exit 1
+  fi
+done
+if "$HELM" template root gitops/apps -f gitops/apps/values-kind.yaml --set secretStore.identity=x >/dev/null 2>&1; then
+  echo "an identity without secretStore.type must fail to render" >&2
+  exit 1
+fi
+
 echo "==> observability"
 "$HELM" lint --quiet gitops/observability
 "$HELM" template observability gitops/observability --namespace monitoring | conform

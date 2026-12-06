@@ -4,10 +4,10 @@
 # vault or one container, not to the resource group.
 #
 # `make aks` hands Loki's identity, account and container to the root
-# Application (gitops/apps/values.yaml, logStorage). External Secrets' identity
-# waits, like its AWS twin, until External Secrets is installed (gitops/README.md).
-# The remediator has no cloud identity: the live loop runs beside the cluster
-# with the operator's credentials (docs/design.md, section 13).
+# Application (gitops/apps/values.yaml, logStorage), and External Secrets' identity
+# and vault with them (secretStore). The remediator has no cloud identity: the
+# live loop runs beside the cluster with the operator's credentials
+# (docs/design.md, section 13).
 
 data "azurerm_client_config" "current" {}
 
@@ -64,6 +64,14 @@ resource "azurerm_role_assignment" "external_secrets" {
   role_definition_name = "Key Vault Secrets User" # read secret values, nothing else
   principal_id         = azurerm_user_assigned_identity.workload["external-secrets"].principal_id
   principal_type       = "ServicePrincipal"
+}
+
+# scripts/store-secrets.sh writes the values as whoever runs `make aks`, so they
+# are never in the state. The vault's creator cannot do that without this role.
+resource "azurerm_role_assignment" "secrets_writer" {
+  scope                = azurerm_key_vault.secrets.id
+  role_definition_name = "Key Vault Secrets Officer"
+  principal_id         = data.azurerm_client_config.current.object_id
 }
 
 # --- Loki chunks --------------------------------------------------------------

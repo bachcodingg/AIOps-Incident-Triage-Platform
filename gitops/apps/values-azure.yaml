@@ -7,6 +7,10 @@
 # identity. `make aks` passes the account, container and client id.
 logStorage: {type: azure}
 
+# Secrets come from Key Vault, read through External Secrets' workload identity.
+# `make aks` passes the client id and the vault's URI.
+secretStore: {type: azure}
+
 addons:
   metrics-server:
     enabled: false

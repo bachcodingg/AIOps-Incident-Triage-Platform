@@ -11,6 +11,10 @@
 #   LOG_ACCOUNT        make aks): the S3 bucket or blob container, the Azure
 #   LOG_REGION         storage account, the AWS region, and the IRSA role ARN or
 #   LOG_IDENTITY       workload identity client id. Unset, Loki stays on its volume.
+#   SECRETS_IDENTITY   External Secrets' IRSA role ARN or workload identity client
+#   SECRETS_REGION     id, with the AWS region and name prefix, or the Azure Key
+#   SECRETS_PREFIX     Vault URI (make cloud, make aks). Unset, this script creates
+#   SECRETS_VAULT      the secrets in the cluster itself.
 set -euo pipefail
 
 ENVIRONMENT="${ENVIRONMENT:-kind}"
@@ -40,16 +44,21 @@ for _ in $(seq 1 30); do
 done
 
 # Secrets are never in Git. Grafana's admin password is random, made once per
-# cluster (`make grafana` prints it). The alert webhook is optional.
+# cluster (`make grafana` prints it). The alert webhook is optional. On EKS and
+# AKS they go to the cloud's secret store, and External Secrets copies them in.
 K=("$KUBECTL" --context "$CONTEXT")
+alert_webhook=false
+if [[ -n "${SECRETS_IDENTITY:-}" ]]; then
+  alert_webhook=$(ENVIRONMENT="$ENVIRONMENT" scripts/store-secrets.sh)
+fi
 "${K[@]}" create namespace monitoring --dry-run=client -o yaml | "${K[@]}" apply -f - >/dev/null
-if ! "${K[@]}" -n monitoring get secret grafana-admin >/dev/null 2>&1; then
+if [[ -z "${SECRETS_IDENTITY:-}" ]] && ! "${K[@]}" -n monitoring get secret grafana-admin >/dev/null 2>&1; then
   password=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24 || true)
   "${K[@]}" -n monitoring create secret generic grafana-admin \
     --from-literal=admin-user=admin --from-literal=admin-password="$password" >/dev/null
   echo "created monitoring/grafana-admin"
 fi
-if [[ -n "${ALERT_WEBHOOK_URL:-}" ]]; then
+if [[ -z "${SECRETS_IDENTITY:-}" && -n "${ALERT_WEBHOOK_URL:-}" ]]; then
   "${K[@]}" -n monitoring create secret generic alert-webhook --from-literal=url="$ALERT_WEBHOOK_URL" \
     --dry-run=client -o yaml | "${K[@]}" apply -f - >/dev/null
   echo "stored the alert webhook in monitoring/alert-webhook"
@@ -91,8 +100,18 @@ spec:
         - {name: logStorage.account, value: "${LOG_ACCOUNT:-}"}
         - {name: logStorage.region, value: "${LOG_REGION:-}"}
         - {name: logStorage.identity, value: "${LOG_IDENTITY:-}"}
+        - {name: secretStore.identity, value: "${SECRETS_IDENTITY:-}"}
+        - {name: secretStore.region, value: "${SECRETS_REGION:-}"}
+        - {name: secretStore.prefix, value: "${SECRETS_PREFIX:-}"}
+        - {name: secretStore.vaultUri, value: "${SECRETS_VAULT:-}"}
+        - {name: secretStore.alertWebhook, value: "$alert_webhook"}
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
+    # An app that is briefly Degraded fails the sync that waits for its wave,
+    # and ArgoCD does not retry a failed automated sync of the same commit.
+    retry:
+      limit: 5
+      backoff: {duration: 30s, factor: 2, maxDuration: 3m}
 EOF
