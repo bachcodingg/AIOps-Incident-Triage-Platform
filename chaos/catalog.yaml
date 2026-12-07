@@ -7,7 +7,10 @@
 # "a->b", ${source} and ${destination}. A target's `vars` add more, and its
 # `intensities` replace the fault's.
 #
-
+# root_cause is what the triage agent must reproduce: <component> + <category>.
+# correct_action is one of: rollback, restart, scale_out, none_escalate, none_verify.
+# The labels written at run time go to a sealed file the AIOps layer cannot read
+# (chaos/README.md#sealed-ground-truth).
 
 version: 1
 
