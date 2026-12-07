@@ -1,0 +1,125 @@
+name: dataset
+
+# Records the dataset (docs/design.md section 11): the fault catalog in sessions,
+# each on a fresh kind cluster in its own job of under six hours, and fault-free
+# sessions to train the anomaly detector on. About 17 hours in all.
+#
+# Started by hand: `make dataset-ci`, then `make dataset-fetch GH_RUN=<id>`. If a
+# session fails, "Re-run failed jobs" repeats that session and no other.
+#
+# The repository is public, and so are this workflow's logs and artifacts. The
+# labels are encrypted, and nothing in a log says which fault runs when.
+#
+# On pull requests that touch it, a smoke test: one short session of each kind.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sessions:
+        description: Sessions with faults, which share the plan's 70 faults
+        default: "27"
+      baseline:
+        description: Fault-free sessions, 5.4 hours each
+        default: "14"
+  pull_request:
+    paths:
+      - .github/workflows/dataset.yml
+      - scripts/dataset-session.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dataset-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      sessions: ${{ steps.plan.outputs.sessions }}
+    steps:
+      - id: plan
+        env:
+          FAULTS: ${{ inputs.sessions || '1' }}
+          BASELINE: ${{ inputs.baseline || '1' }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          out = []
+          for mode, letter, n in (("faults", "s", int(os.environ["FAULTS"])), ("baseline", "b", int(os.environ["BASELINE"]))):
+              out += [{"mode": mode, "n": k, "of": n, "name": f"{letter}{k:02d}"} for k in range(1, n + 1)]
+          print("sessions=" + json.dumps(out))
+          PY
+
+  session:
+    name: session ${{ matrix.session.name }}
+    needs: plan
+    # A pull request from a fork has no secrets.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 359
+    strategy:
+      fail-fast: false
+      max-parallel: 16 # of the account's 20, so that other workflows still run
+      matrix:
+        session: ${{ fromJSON(needs.plan.outputs.sessions) }}
+    env:
+      # ArgoCD follows this commit, not the branch: a merge in the next hours
+      # must not roll out into a recording.
+      REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+      MODE: ${{ matrix.session.mode }}
+      SESSION: ${{ matrix.session.n }}
+      OF: ${{ matrix.session.of }}
+      RUN: run-${{ github.run_id }}
+    steps:
+      - name: Set the clock
+        env:
+          SMOKE: ${{ github.event_name == 'pull_request' }}
+        run: |
+          minutes=348
+          if [ "$SMOKE" = true ]; then
+            minutes=75
+            {
+              echo "SETTLE=60"
+              echo "WARMUP=180"
+              echo "TAIL=600"
+              echo "SLACK=300"
+              echo "CHAOS_ARGS=--faults F02 --repeats 1 --fault-free 0 --benign 1"
+            } >> "$GITHUB_ENV"
+          fi
+          # The load follows the hour of the day. Sessions start at the same
+          # time, so each is given its own hour and together they cover a day.
+          hour=$(( 24 * (SESSION - 1) / OF ))
+          {
+            echo "END=$(( $(date +%s) + minutes * 60 ))"
+            echo "LOAD_HOUR_OFFSET=$(( (hour - $(date -u +%-H) + 24) % 24 ))"
+            echo "OUT=$RUNNER_TEMP/out"
+            echo "SEALED=$RUNNER_TEMP/sealed"
+          } >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.REVISION }}
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - name: make up
+        run: make up
+      - name: Record
+        env:
+          DATASET_KEY: ${{ secrets.DATASET_KEY }}
+        run: make dataset-session && touch "$OUT/complete"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: session-${{ matrix.session.name }}
+          path: ${{ env.OUT }}
+          overwrite: true
+          retention-days: 90
+      - name: Diagnostics
+        if: failure()
+        run: |
+          K="kubectl --context kind-incidentlens"
+          $K get nodes -o wide || true
+          $K -n argocd get applications || true
+          $K top pods -A --sort-by=memory | head -30 || true
+          df -h / || true

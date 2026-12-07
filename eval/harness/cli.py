@@ -26,7 +26,6 @@ from chaos_runner.labels import DEFAULT_LABELS_DIR, SealError
 from correlator.graph import ServiceGraph
 from detector.alerts import read_alerts
 from detector.cli import resolve_model
-from detector.series import load
 from recorder.store import Recording, resolve
 from remediator.store import DEFAULT_DB, Store
 
@@ -100,8 +99,7 @@ def cmd_score(args: argparse.Namespace) -> int:
     graph = ServiceGraph.load()
     rec_dir = resolve(args.recording) if args.recording else None
     if rec_dir:
-        frame, _ = load(Recording(rec_dir).chunks())
-        graph.add_observed(frame)
+        graph.add_recording(Recording(rec_dir))
     if not args.alerts and not rec_dir:
         raise FreezeError("give --alerts, or --recording to use its alerts.jsonl")
     alerts = read_alerts(Path(args.alerts) if args.alerts else rec_dir / "alerts.jsonl")

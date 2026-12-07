@@ -3,6 +3,7 @@
   recorder record --name NAME [--hours 72]       live, from now (Ctrl-C stops; the same command resumes)
   recorder record --name NAME --from T --to T    catch up on a past stretch (events only if under an hour old)
   recorder info NAME                             coverage, gaps, failed sections, hash
+  recorder join DIR                              make the recordings in DIR one set of sessions
 
 Recordings live in ~/.incidentlens/recordings/<name> unless --out says otherwise.
 """
@@ -19,7 +20,7 @@ from pathlib import Path
 
 from .kube import AIOPS_IDENTITY, Kube
 from .record import CHUNK_SECONDS, LAG_SECONDS, QUERIES, iso, load_queries, parse_iso, record, write_meta
-from .store import DEFAULT_RECORDINGS, Recording, resolve
+from .store import DEFAULT_RECORDINGS, Recording, join, resolve
 
 
 def _time(value: str) -> float:
@@ -51,12 +52,27 @@ def cmd_record(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_join(args: argparse.Namespace) -> int:
+    rec = join(Path(args.directory))
+    print(f"{rec.path}: {len(rec.sessions())} sessions, {len(rec.chunk_paths())} chunks, sha256 {rec.sha256()}")
+    return 0
+
+
 def cmd_info(args: argparse.Namespace) -> int:
     rec = Recording(resolve(args.recording))
+    for _, part in rec.sessions():
+        _info(part)
+    if len(rec.sessions()) > 1:
+        hours = sum(len(r.chunk_paths()) * r.chunk_seconds for _, r in rec.sessions()) / 3600
+        print(f"{len(rec.sessions())} sessions, {hours:.1f} h, sha256 {rec.sha256()}")
+    return 0
+
+
+def _info(rec: Recording) -> None:
     span = rec.span()
     if span is None:
         print(f"{rec.path}: no chunks yet")
-        return 0
+        return
     failed: Counter[str] = Counter()
     incomplete_events = 0
     for chunk in rec.chunks():
@@ -71,7 +87,6 @@ def cmd_info(args: argparse.Namespace) -> int:
     if incomplete_events:
         print(f"  {incomplete_events} chunks were recorded too late for complete events")
     print(f"sha256 {rec.sha256()}")
-    return 0
 
 
 def parser() -> argparse.ArgumentParser:
@@ -92,6 +107,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--lag-seconds", type=int, default=LAG_SECONDS)
     s.set_defaults(func=cmd_record)
 
+    s = sub.add_parser("join", help="make the recordings in a directory one set of sessions")
+    s.add_argument("directory")
+    s.set_defaults(func=cmd_join)
+
     s = sub.add_parser("info", help="summarise a recording")
     s.add_argument("recording")
     s.set_defaults(func=cmd_info)
@@ -102,6 +121,6 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         return args.func(args)
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

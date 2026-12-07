@@ -264,6 +264,29 @@ dataset-run: tools $(AIOPS_PY) $(CHAOS_PY) ## Record the dataset: chaos-run with
 	echo "run over; recording 25 more minutes of recovery"; sleep 1500; \
 	echo "done. Next: make dataset-freeze RUN=<run id above> RECORDING=$$name MODEL=<baseline model>"
 
+# The same on GitHub Actions, in sessions of under six hours on many clusters at
+# once (.github/workflows/dataset.yml). DATASET_KEY, a secret of the repository,
+# makes the plan and encrypts the labels; your copy is ~/.incidentlens/dataset.key.
+.PHONY: dataset-key
+dataset-key: ## Once: make the dataset key, keep it in ~/.incidentlens, and give it to GitHub Actions
+	@mkdir -p ~/.incidentlens
+	@test ! -e ~/.incidentlens/dataset.key || { echo "~/.incidentlens/dataset.key exists"; exit 1; }
+	@(umask 077; openssl rand -hex 32 | tr -d '\r\n' > ~/.incidentlens/dataset.key)
+	gh secret set DATASET_KEY < ~/.incidentlens/dataset.key
+
+.PHONY: dataset-ci
+dataset-ci: ## Record the dataset on GitHub Actions, about 17 h: make dataset-ci [SESSIONS=27] [BASELINE=14]
+	gh workflow run dataset.yml --ref main -f sessions=$(or $(SESSIONS),27) -f baseline=$(or $(BASELINE),14)
+
+.PHONY: dataset-session
+dataset-session: tools $(AIOPS_PY) $(CHAOS_PY) ## One session of it, inside its job (after make up)
+	@CONTEXT="kind-$(CLUSTER)" CLUSTER=$(CLUSTER) KUBECTL=$(KUBECTL) KIND_BIN=$(KIND) TAG=$(TAG) \
+	  AIOPS_PY="$(AIOPS_PY)" CHAOS_PY="$(CHAOS_PY)" scripts/dataset-session.sh
+
+.PHONY: dataset-fetch
+dataset-fetch: $(AIOPS_PY) $(CHAOS_PY) ## Download a finished one and merge its sessions: make dataset-fetch GH_RUN=<id>
+	@GH_RUN="$(GH_RUN)" ALLOW_MISSING="$(ALLOW_MISSING)" AIOPS_PY="$(AIOPS_PY)" CHAOS_PY="$(CHAOS_PY)" scripts/dataset-fetch.sh
+
 .PHONY: detector-train
 detector-train: $(AIOPS_PY) ## Fit the Isolation Forests on a fault-free recording: make detector-train RECORDING=baseline
 	@test -n "$(RECORDING)" || { echo "usage: make detector-train RECORDING=<fault-free recording>"; exit 1; }

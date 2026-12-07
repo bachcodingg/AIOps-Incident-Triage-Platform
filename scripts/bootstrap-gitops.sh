@@ -15,6 +15,7 @@
 #   SECRETS_REGION     id, with the AWS region and name prefix, or the Azure Key
 #   SECRETS_PREFIX     Vault URI (make cloud, make aks). Unset, this script creates
 #   SECRETS_VAULT      the secrets in the cluster itself.
+#   LOAD_HOUR_OFFSET   optional, shifts the load's hour of the day from UTC (dataset.yml)
 set -euo pipefail
 
 ENVIRONMENT="${ENVIRONMENT:-kind}"
@@ -72,6 +73,11 @@ fi
   --values gitops/bootstrap/argocd-values.yaml \
   --wait --timeout 5m
 
+load_hour=""
+if [[ -n "${LOAD_HOUR_OFFSET:-}" ]]; then
+  load_hour="- {name: workload.loadgen.values.curve.hourOffset, value: \"$LOAD_HOUR_OFFSET\"}"
+fi
+
 "$KUBECTL" --context "$CONTEXT" apply -f - <<EOF
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -105,6 +111,7 @@ spec:
         - {name: secretStore.prefix, value: "${SECRETS_PREFIX:-}"}
         - {name: secretStore.vaultUri, value: "${SECRETS_VAULT:-}"}
         - {name: secretStore.alertWebhook, value: "$alert_webhook"}
+        $load_hour
   syncPolicy:
     automated:
       prune: true

@@ -8,7 +8,8 @@
 An alert counts for a fault if it starts between the fault's start and 10
 minutes later; alerts already firing when a fault starts do not detect it.
 Noise counts the alerts and incidents that start between the fault's start and
-5 minutes after it ended.
+5 minutes after it ended. In a dataset made of sessions, only the fault's own
+session counts: the others ran at the same time, on other clusters.
 
 Scores the tuning set. The test set is scored once, in week 10, after which
 nothing is tuned again (gate G3); --final is how week 10 asks for it.
@@ -33,6 +34,10 @@ def _window(item: dict[str, Any]) -> tuple[float, float]:
     return parse_time(item["start"]), parse_time(item["end"])
 
 
+def _session(item: dict[str, Any]) -> str:
+    return item.get("session", "")
+
+
 def score_variant(alerts: list[Alert], items: list[dict[str, Any]], graph: ServiceGraph,
                   detectors: tuple[str, ...]) -> dict[str, Any]:
     chosen = select(alerts, detectors)
@@ -42,7 +47,8 @@ def score_variant(alerts: list[Alert], items: list[dict[str, Any]], graph: Servi
     for item in (i for i in items if i["kind"] == FAULT):
         n_faults += 1
         s, e = _window(item)
-        first = min((a.start for a in chosen if s <= a.start <= s + DETECT_WITHIN_S), default=None)
+        ours = [a for a in chosen if a.session == _session(item)]
+        first = min((a.start for a in ours if s <= a.start <= s + DETECT_WITHIN_S), default=None)
         entry = per_fault.setdefault(item["fault"], {"detected": [], "ttd": []})
         entry["detected"].append(first is not None)
         row = {"seq": item.get("seq"), "fault": item["fault"], "detected": first is not None,
@@ -50,16 +56,17 @@ def score_variant(alerts: list[Alert], items: list[dict[str, Any]], graph: Servi
         if first is not None:
             ttd.append(first - s)
             entry["ttd"].append(first - s)
-            row["alerts"] = sum(1 for a in chosen if s <= a.start <= e + NOISE_AFTER_S)
-            row["incidents"] = sum(1 for inc in incidents if s <= inc.opened <= e + NOISE_AFTER_S)
+            row["alerts"] = sum(1 for a in ours if s <= a.start <= e + NOISE_AFTER_S)
+            row["incidents"] = sum(1 for inc in incidents
+                                   if inc.session == _session(item) and s <= inc.opened <= e + NOISE_AFTER_S)
             raw.append(row["alerts"])
             after.append(row["incidents"])
         rows.append(row)
-    quiet = {kind: [_window(i) for i in items if i["kind"] == kind] for kind in (FAULT_FREE, BENIGN)}
+    quiet = {kind: [(*_window(i), _session(i)) for i in items if i["kind"] == kind] for kind in (FAULT_FREE, BENIGN)}
 
-    def per_day(windows: list[tuple[float, float]]) -> float | None:
-        hours = sum(e - s for s, e in windows) / 3600
-        opened = sum(1 for inc in incidents for s, e in windows if s <= inc.opened < e)
+    def per_day(windows: list[tuple[float, float, str]]) -> float | None:
+        hours = sum(e - s for s, e, _ in windows) / 3600
+        opened = sum(1 for inc in incidents for s, e, name in windows if inc.session == name and s <= inc.opened < e)
         return None if hours == 0 else opened / hours * 24
 
     noise_before = statistics.mean(raw) if raw else None
@@ -80,7 +87,7 @@ def score_variant(alerts: list[Alert], items: list[dict[str, Any]], graph: Servi
         # one row per fault, for the confidence intervals; it names faults, so it
         # stays with the sealed labels like the triage rows
         "rows": rows,
-        "quiet_hours": {k: sum(e - s for s, e in w) / 3600 for k, w in quiet.items()},
+        "quiet_hours": {k: sum(e - s for s, e, _ in w) / 3600 for k, w in quiet.items()},
     }
 
 

@@ -5,7 +5,8 @@ seal committed when the run ended (eval/seals/), and the telemetry recording.
 
   1. The labels must match the seal: not one line changed since the run.
   2. Unusable items are set aside, with the reason counted: aborted or failed
-     injections, and incidents whose telemetry has a gap.
+     injections, items a session had no time for, and incidents whose telemetry
+     has a gap.
   3. The rest is split, stratified by fault: 2 incidents of every fault type
      for tuning, the others (3 per fault, 42 for a full run) for the test set.
      Fault-free windows and benign releases are split 40/60. The random seed is
@@ -28,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from chaos_runner.labels import check_sealed_location, read, verify
-from chaos_runner.schedule import BENIGN, FAULT, FAULT_FREE
+from chaos_runner.schedule import BENIGN, FAULT, FAULT_FREE, SKIPPED
 from detector.alerts import parse_time
 from recorder.store import Recording
 
@@ -56,15 +57,19 @@ def set_hash(records: list[dict[str, Any]]) -> str:
 
 def usable(records: list[dict[str, Any]], recording: Recording) -> tuple[list[dict[str, Any]], Counter[str], list[dict]]:
     keep, reasons, excluded = [], Counter(), []
+    parts = dict(recording.sessions())
     for r in records:
-        if r.get("kind") not in (FAULT, FAULT_FREE, BENIGN):
+        if r.get("kind") not in (FAULT, FAULT_FREE, BENIGN, SKIPPED):
             continue
         reason = None
-        if r.get("aborted"):
+        part = parts.get(r.get("session", ""))
+        if r["kind"] == SKIPPED:
+            reason = "no time left"
+        elif r.get("aborted"):
             reason = "aborted"
         elif r.get("error"):
             reason = "injection failed"
-        elif not recording.covered(parse_time(r["start"]) - CONTEXT_BEFORE_S, parse_time(r["end"]) + CONTEXT_AFTER_S):
+        elif part is None or not part.covered(parse_time(r["start"]) - CONTEXT_BEFORE_S, parse_time(r["end"]) + CONTEXT_AFTER_S):
             reason = "telemetry gap"
         if reason:
             reasons[reason] += 1
@@ -124,7 +129,7 @@ def build(labels_path: Path, seal_path: Path, recording_dir: Path, model_path: P
         "run": seal["run"],
         "frozen_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "labels": {"records": count, "head_sha256": head, "seal": Path(seal_path).name},
-        "recording": {"name": recording.path.name, "chunks": len(recording.chunk_paths()),
+        "recording": {"name": recording.path.name, "sessions": len(recording.sessions()), "chunks": len(recording.chunk_paths()),
                       "from": span and datetime.fromtimestamp(span[0], timezone.utc).isoformat().replace("+00:00", "Z"),
                       "to": span and datetime.fromtimestamp(span[1], timezone.utc).isoformat().replace("+00:00", "Z"),
                       "queries_sha256": recording.meta["queries_sha256"], "sha256": recording.sha256()},

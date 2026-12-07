@@ -38,7 +38,7 @@ def _incident(rec: Recording, args: argparse.Namespace) -> dict:
 def cmd_run(args: argparse.Namespace) -> int:
     rec = Recording(resolve(args.recording))
     incident = _incident(rec, args)
-    run = triage_incident(rec, incident, args.variant, seed=args.seed,
+    run = triage_incident(rec.session(incident.get("session", "")), incident, args.variant, seed=args.seed,
                           at=parse_iso(args.at) if args.at else None, model=args.model)
     out = Path(args.out) if args.out else rec.path / "triage" / f"{incident['id']}-{args.variant}-s{args.seed}.json"
     out.parent.mkdir(parents=True, exist_ok=True)

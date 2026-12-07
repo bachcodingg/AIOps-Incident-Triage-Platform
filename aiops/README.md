@@ -19,6 +19,7 @@ make aiops-unit                                  # unit tests, no cluster
 make record NAME=baseline HOURS=72               # fault-free traffic, read as the aiops account
 make detector-train RECORDING=baseline           # Isolation Forests -> ~/.incidentlens/models/baseline.pkl
 make dataset-run                                 # chaos-run with the recorder alongside, ~70 h
+make dataset-ci; make dataset-fetch GH_RUN=<id>  # or both of these in sessions on GitHub Actions, ~17 h
 make detect RECORDING=<name> MODEL=baseline      # alerts.jsonl and incidents-{B0,B1,B2}.jsonl in the recording
 make detect-test                                 # on a running cluster: rules, RBAC, one recorded chunk (CI)
 make triage-one RECORDING=<name> INCIDENT=inc-0007 VARIANT=B2   # replay one incident (B2 free, A1 calls Claude)
@@ -51,6 +52,12 @@ A section that fails is stored as `null` with its error, and the others go on.
 Kubernetes keeps events for about an hour, so a chunk recorded later than that
 says `events_complete: false`. `python -m recorder info NAME` lists gaps and
 failed sections.
+
+A dataset recorded on GitHub Actions is a set of sessions: a directory with one
+recording per session (`recorder join`). Sessions ran at the same time on
+different clusters, so the set has no timeline of its own. The detectors and the
+correlator go through it session by session, and every alert and incident says
+which one it belongs to.
 
 Two rules keep the recording from leaking the ground truth: it covers the
 whole timeline in fixed chunks, so no chunk boundary marks a fault, and it reads

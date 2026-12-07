@@ -13,6 +13,7 @@ import hashlib
 import sys
 from collections import Counter
 from collections.abc import Iterable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -54,15 +55,15 @@ def _window(args: argparse.Namespace) -> tuple[float | None, float | None]:
 def cmd_train(args: argparse.Namespace) -> int:
     rec = Recording(resolve(args.recording))
     config = load_config(Path(args.config))
-    frame, _ = load(rec.chunks(*_window(args)))
-    hours = len(frame) * frame.step / 3600
+    frames = [load(r.chunks(*_window(args)))[0] for _, r in rec.sessions()]
+    hours = sum(len(f) * f.step for f in frames) / 3600
     if hours < args.min_hours:
         print(f"error: {hours:.1f} h of traffic; the plan trains on 72 h, and at least {args.min_hours} h "
               f"(--min-hours) are needed to see a whole day", file=sys.stderr)
         return 2
-    models = train_iforest(frame, config["iforest"], seed=args.seed)
-    meta = {"recording": rec.path.name, "recording_sha256": rec.sha256(), "from": iso(frame.start),
-            "to": iso(frame.end), "hours": round(hours, 2), "seed": args.seed,
+    models = train_iforest(frames, config["iforest"], seed=args.seed)
+    meta = {"recording": rec.path.name, "recording_sha256": rec.sha256(), "sessions": len(frames),
+            "from": iso(min(f.start for f in frames)), "to": iso(max(f.end for f in frames)), "hours": round(hours, 2), "seed": args.seed,
             "config_sha256": hashlib.sha256(Path(args.config).read_bytes()).hexdigest()}
     out = resolve_model(args.out or rec.path.name)
     save_model(out, models, meta)
@@ -78,7 +79,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     if args.model:
         models, meta = load_model(resolve_model(args.model))
         print(f"model trained on {meta['recording']} ({meta['hours']} h)")
-    alerts = detect(rec.chunks(*_window(args)), load_config(Path(args.config)), models)
+    config, alerts = load_config(Path(args.config)), []
+    for name, part in rec.sessions():
+        found = detect(part.chunks(*_window(args)), config, models)
+        if name:  # the agent triages a session's incidents from that session alone
+            write_jsonl(part.path / "alerts.jsonl", found)
+        alerts += [replace(a, session=name) for a in found]
     out = Path(args.out) if args.out else rec.path / "alerts.jsonl"
     write_jsonl(out, alerts)
     counts = Counter((a.detector, a.name) for a in alerts)

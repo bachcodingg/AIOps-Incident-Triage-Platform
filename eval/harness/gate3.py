@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from chaos_runner.catalog import REPO_ROOT
+from recorder.store import Recording
 
 from .dataset import FreezeError
 
@@ -80,7 +81,8 @@ def prompt_hashes(variants: list[str], cfg: dict[str, Any]) -> dict[str, dict[st
 def state(*, dataset_lock: Path, recording: Path, variants: list[str], seeds: list[int], cfg: dict[str, Any],
           root: Path = REPO_ROOT) -> dict[str, Any]:
     detected = {}
-    for name in ("alerts.jsonl", "incidents-B2.jsonl"):
+    parts = [f"{name}/alerts.jsonl" for name, _ in Recording(Path(recording)).sessions() if name]
+    for name in ("alerts.jsonl", "incidents-B2.jsonl", *parts):
         path = Path(recording) / name
         if not path.exists():
             raise FreezeError(f"{path} is missing: run `make detect RECORDING=... MODEL=...` first")

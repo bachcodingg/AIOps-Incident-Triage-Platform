@@ -10,19 +10,23 @@ Evaluation harness and results. Rules (from [docs/design.md](../docs/design.md#6
 | Path | What |
 |---|---|
 | [`harness/`](harness/) | `freeze` and `verify` the dataset; `score` and `triage` the tuning set; `final` on the test set once; `results`; `writeup` and `postmortem` (week 11) |
-| `seals/` | the public seal of each dataset run: run id, record count, head hash of the sealed labels (written by `make chaos-run`) |
+| `seals/` | the public seal of each dataset run: run id, record count, head hash of the sealed labels (written by `make dataset-fetch` or `make chaos-run`), and each session's |
 | `dataset/` | the G2 lock of each frozen dataset (hashes of the labels, the recording, both sets, the model), and its G3 lock once the test set is run (hashes of everything that decides a verdict) |
 | [`runs/`](runs/) | every triage run as JSON: prompt, tool calls, answer, cost (no labels) |
 | `results.md`, `results.json`, `figures/` | written by `make results` after the final run; aggregates only |
 
 ## Gate G2: freezing the dataset
 
-The labels of a dataset run stay outside the repository
-(`~/.incidentlens/labels/<run>/`). `make dataset-freeze RUN=<run> RECORDING=<name> MODEL=baseline`:
+The dataset is recorded on GitHub Actions in sessions (`make dataset-ci`), and
+`make dataset-fetch` merges their labels into one sealed run; the steps are in
+[docs/design.md](../docs/design.md#11-detection-and-correlation-week-6), section 11.
+Its labels stay outside the repository
+(`~/.incidentlens/labels/<run>/`). `make dataset-freeze RUN=<run> RECORDING=<name> MODEL=<model>`:
 
 1. checks the labels against the seal in `seals/`: not one line may have changed
-2. sets aside aborted or failed injections, and incidents without telemetry
-   from an hour before to 15 minutes after, counting each reason
+2. sets aside aborted or failed injections, items a session had no time for,
+   and incidents without telemetry from an hour before to 15 minutes after in
+   their own session, counting each reason
 3. splits the rest by fault: 2 incidents of each fault type for tuning, the
    other 3 for test (28 and 42 for a full run); fault-free windows and benign
    releases 40/60. The seed is the labels' head hash, so the split could not

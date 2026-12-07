@@ -49,7 +49,7 @@ The easiest way to get a good number is to tune on the test set without
 noticing. Four rules made that hard:
 
 1. **Gate G2.** The dataset was split into 30 tuning and 40+ test incidents,
-   and the test set's hash was committed before the agent existed.
+   and the test set's hash was committed before anything was tuned on it.
 2. **Replay, with a cut-off.** The agent triages a recording, and its tools
    can't return anything recorded after the moment of triage. The live loop
    goes through the same code.
@@ -150,8 +150,8 @@ not work" lists them), and the postmortems linked from docs/postmortems/._
 
 ## What it cost
 
-- **Infrastructure:** €0. kind on a laptop for development and the dataset,
-  GitHub Actions and GHCR for CI, AWS credits for the EKS sessions.
+- **Infrastructure:** €0. kind on a laptop for development, GitHub Actions
+  and GHCR for CI and the dataset, AWS credits for the EKS sessions.
 - **The model:** <!-- n:spent -->–<!-- /n --> for the whole final evaluation.
   That's <!-- n:triage.A1.cost -->–<!-- /n --> per incident for A1, at a
   median <!-- n:triage.A1.latency -->–<!-- /n --> per triage. Tuning ran on a

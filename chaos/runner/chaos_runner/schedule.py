@@ -3,16 +3,24 @@
 The plan is drawn from a seeded random generator, so a run can be reproduced
 by whoever holds the seed. The seed is part of the sealed labels; nothing on
 the AIOps side can predict when the next fault starts.
+
+On GitHub Actions a run is split into sessions, each on its own cluster in its
+own job (`sessions`). Every job draws the same plan and plays its own part of it.
 """
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import random
 from dataclasses import asdict, dataclass
 
 from .catalog import Catalog
 
 FAULT, FAULT_FREE, BENIGN = "fault", "fault-free", "benign-release"
+SKIPPED = "skipped"  # planned, but the session's time ran out
+# A fault or a release also has to be undone, and the system has to recover.
+OVERHEAD_S = 8 * 60
 
 
 @dataclass(frozen=True)
@@ -31,6 +39,32 @@ class Item:
     @classmethod
     def from_dict(cls, d: dict) -> Item:
         return cls(**d)
+
+
+def estimate_s(item: Item) -> int:
+    """How long an item takes, its quiet gap not included."""
+    return item.duration_s + (0 if item.kind == FAULT_FREE else OVERHEAD_S)
+
+
+def session_seed(key: str, run: str) -> int:
+    """The plan's seed, from a secret and the run's id. Every session's job works
+    it out on its own; nobody without the secret can, and nobody picks it,
+    because the run id is only known once the run has started."""
+    if not key:
+        raise ValueError("the dataset key is empty")
+    return int.from_bytes(hmac.new(key.encode(), run.encode(), hashlib.sha256).digest()[:6], "big")
+
+
+def sessions(items: list[Item], n: int) -> list[list[Item]]:
+    """The plan in n parts of about the same length: the longest item first, each
+    to the part with the most time left. Inside a part, the plan's order stays."""
+    parts: list[list[Item]] = [[] for _ in range(n)]
+    loads = [0] * n
+    for item in sorted(items, key=lambda i: (-(estimate_s(i) + i.gap_s), i.id)):
+        k = min(range(n), key=lambda j: (loads[j], j))
+        parts[k].append(item)
+        loads[k] += estimate_s(item) + item.gap_s
+    return [sorted(p, key=lambda i: i.id) for p in parts]
 
 
 def _round(seconds: float, step: int = 30) -> int:

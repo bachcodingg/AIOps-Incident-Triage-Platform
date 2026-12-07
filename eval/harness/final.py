@@ -24,7 +24,6 @@ from typing import Any
 
 from correlator.graph import ServiceGraph
 from detector.alerts import read_alerts
-from detector.series import load
 from recorder.store import Recording
 from triage.run import load_config
 
@@ -60,8 +59,7 @@ def run_final(*, run: str, labels: Path, recording: Path, dataset_lock: Path, g3
 
     items = load_split(split)["test"]
     graph = ServiceGraph.load()
-    frame, _ = load(rec.chunks())
-    graph.add_observed(frame)
+    graph.add_recording(rec)
     detection = score(read_alerts(rec.path / "alerts.jsonl"), items, graph)
     det_path = labels_dir / "detect-test.json"
     det_path.write_text(json.dumps(detection, indent=1) + "\n", encoding="utf-8")
