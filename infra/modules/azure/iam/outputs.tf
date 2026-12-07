@@ -3,8 +3,14 @@ output "client_ids" {
   value       = { for k, v in azurerm_user_assigned_identity.workload : k => v.client_id }
 }
 
+output "external_secrets_client_id" {
+  description = "Passed to the root Application as secretStore.identity by `make aks`."
+  value       = azurerm_user_assigned_identity.workload["external-secrets"].client_id
+}
+
 output "key_vault_uri" {
-  value = azurerm_key_vault.secrets.vault_uri
+  description = "Passed to the root Application as secretStore.vaultUri by `make aks`."
+  value       = azurerm_key_vault.secrets.vault_uri
 }
 
 output "loki_storage_account" {

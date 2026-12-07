@@ -34,6 +34,8 @@ check "classic load balancers" aws elb describe-load-balancers \
   --query 'LoadBalancerDescriptions[].LoadBalancerName'
 check "EBS volumes" aws ec2 describe-volumes \
   --filters "Name=tag:kubernetes.io/cluster/$CLUSTER,Values=owned" --query 'Volumes[].VolumeId'
+check "secrets" aws secretsmanager list-secrets \
+  --filters "Key=name,Values=incidentlens/" --query 'SecretList[].Name'
 
 if ((found)); then
   echo "something is still billing: remove it before you stop" >&2

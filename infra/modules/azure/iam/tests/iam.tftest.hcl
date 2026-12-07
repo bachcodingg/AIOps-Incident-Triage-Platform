@@ -45,6 +45,14 @@ run "grants_are_narrow" {
   }
 
   assert {
+    condition = (
+      azurerm_role_assignment.secrets_writer.role_definition_name == "Key Vault Secrets Officer"
+      && azurerm_role_assignment.secrets_writer.principal_id == data.azurerm_client_config.current.object_id
+    )
+    error_message = "only whoever runs `make aks` may write secrets"
+  }
+
+  assert {
     condition     = !strcontains(lower(azurerm_role_assignment.loki.role_definition_name), "owner")
     error_message = "Loki may write blobs, not change who else can"
   }

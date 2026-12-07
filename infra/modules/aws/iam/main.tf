@@ -1,11 +1,13 @@
 # IRSA roles. Each trust policy names exactly one Kubernetes service account,
 # so a compromised pod elsewhere in the cluster cannot assume these roles.
+#
+# The remediator has none: the live loop runs beside the cluster with the
+# operator's credentials (docs/design.md, section 13).
 
 locals {
   service_accounts = {
     external-secrets = { namespace = "external-secrets", service_account = "external-secrets" }
     loki             = { namespace = "monitoring", service_account = "loki" }
-    remediator       = { namespace = "aiops", service_account = "remediator" }
   }
 
   policies = {
@@ -33,18 +35,6 @@ locals {
           Resource = "${aws_s3_bucket.loki.arn}/*"
         },
       ]
-    }
-
-    # Kubernetes RBAC carries the remediator's real power (week 9). On AWS it
-    # may only look at nodes, for example to confirm a spot interruption.
-    remediator = {
-      Version = "2012-10-17"
-      Statement = [{
-        Sid      = "DescribeOnly"
-        Effect   = "Allow"
-        Action   = ["ec2:DescribeInstances", "ec2:DescribeInstanceStatus"]
-        Resource = "*" # these EC2 Describe calls do not support resource-level scoping
-      }]
     }
   }
 }
@@ -76,6 +66,20 @@ resource "aws_iam_role_policy" "irsa" {
   name   = each.key
   role   = aws_iam_role.irsa[each.key].id
   policy = jsonencode(local.policies[each.key])
+}
+
+# --- secrets ------------------------------------------------------------------
+
+# Empty: scripts/store-secrets.sh puts the values in, so they are never in the
+# state. They are here so that `make destroy` removes them, at once and without
+# a recovery window, which would block their names for the next session.
+resource "aws_secretsmanager_secret" "this" {
+  #checkov:skip=CKV_AWS_149:The AWS-managed key is enough for a session's Grafana password.
+  #checkov:skip=CKV2_AWS_57:A secret that lives for a session is replaced, not rotated.
+  for_each = toset(["grafana-admin", "alert-webhook"])
+
+  name                    = "${var.secret_prefix}${each.key}"
+  recovery_window_in_days = 0
 }
 
 # --- Loki chunks --------------------------------------------------------------

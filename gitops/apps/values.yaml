@@ -23,7 +23,19 @@ logStorage:
   region: ""    # AWS region
   identity: ""  # IRSA role ARN, or the workload identity's client id
 
+# Secrets from the cloud's store through External Secrets (gitops/secrets).
+# Filled in the same way. With no identity, as on kind and OCI, External Secrets
+# is not installed and scripts/bootstrap-gitops.sh creates the secrets.
+secretStore:
+  type: ""            # aws (values-aws.yaml) or azure (values-azure.yaml)
+  identity: ""        # IRSA role ARN, or the workload identity's client id
+  region: ""          # AWS region
+  prefix: ""          # in front of every secret's name (AWS)
+  vaultUri: ""        # Azure Key Vault URI
+  alertWebhook: false # whether the store holds an alert webhook
+
 # Sync waves run in order, and each waits for the previous one to be healthy:
+#   -5 External Secrets, -4 the secrets it copies (cloud only)
 #   -3 operators whose CRDs the workload needs
 #   -2 admission control, the telemetry backends, and Chaos Mesh
 #   -1 policies, before any workload pod exists; SLO rules and dashboards
@@ -34,6 +46,27 @@ logStorage:
 #   otel-agent also reads container stdout from the node, so logs need no SDK.
 
 addons:
+  # Only where secretStore.identity is set (templates/addons.yaml).
+  external-secrets:
+    enabled: true
+    wave: -5
+    namespace: external-secrets
+    repoURL: https://charts.external-secrets.io
+    chart: external-secrets
+    version: 2.15.0
+    values:
+      resources:
+        requests: {cpu: 10m, memory: 64Mi}
+        limits: {memory: 192Mi}
+      webhook:
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 128Mi}
+      certController:
+        resources:
+          requests: {cpu: 10m, memory: 48Mi}
+          limits: {memory: 192Mi}
+
   kube-prometheus-stack:
     enabled: true
     wave: -3
@@ -125,8 +158,9 @@ addons:
             requests: {cpu: 10m, memory: 32Mi}
             limits: {memory: 96Mi}
       grafana:
-        # scripts/bootstrap-gitops.sh creates this secret with a random password,
-        # so no credential is stored in Git. `make grafana` prints it.
+        # A random password made by scripts/bootstrap-gitops.sh (in the cloud:
+        # scripts/store-secrets.sh), so no credential is stored in Git.
+        # `make grafana` prints it.
         admin: {existingSecret: grafana-admin}
         grafana.ini:
           auth.anonymous: {enabled: true, org_role: Viewer}
