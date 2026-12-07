@@ -11,7 +11,8 @@ CLUSTER   ?= incidentlens
 NAMESPACE ?= shopsearch
 TAG       ?= dev
 SERVICES  := gateway search-api catalog indexer
-
+# Host ports for the gateway and Grafana. Fixed when the cluster is created:
+# change them with `make down` and then `make up HOST_PORT=... GRAFANA_PORT=...`.
 HOST_PORT    ?= 8080
 GRAFANA_PORT ?= 3000
 
