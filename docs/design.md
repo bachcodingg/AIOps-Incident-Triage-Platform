@@ -145,7 +145,10 @@ measured.
 shown to the agent. Dataset split: 30 tuning incidents, 40+ test incidents,
 test set hash committed before week 8 (gate G2). 3 seeds per variant,
 bootstrap 95% CIs, McNemar's test for A1 vs B2. Every agent run (prompt, tool
-calls, output, cost) is stored as JSON under `eval/runs/`. Confusion matrix by
+calls, output, cost) is stored as JSON under `eval/runs/`. The dataset is
+recorded in sessions on many clusters instead of one long run; that was decided
+after the code was written and before anything was recorded (section 11).
+Confusion matrix by
 fault type is published. Evaluation runs in replay mode against snapshots, so
 it is repeatable and cheap.
 
@@ -153,7 +156,8 @@ it is repeatable and cheap.
 
 | Need | Choice | Cost |
 |---|---|---|
-| Dev, chaos, dataset recording | kind on the laptop | 0 |
+| Dev, chaos | kind on the laptop | 0 |
+| Dataset recording | kind on GitHub Actions runners, in sessions of under 6 h (section 11) | 0 |
 | Always-on demo | OCI Always Free Ampere A1 VM running k3s, built with Terraform's OCI provider | 0 |
 | AWS proof | EKS from the same Terraform style, 2–3 recorded sessions on AWS free-plan credits, `make destroy` after each | 0 (credits) |
 | Azure port (stretch) | AKS from the same Terraform style (`make aks`, `make aks-destroy`): free control plane tier, two on-demand D2as_v5 nodes, no NAT gateway. Validated offline only ([infra/README.md](../infra/README.md#the-aks-port)) | only if a session is run |
@@ -308,16 +312,46 @@ flowchart LR
 | Only hashes go into Git; the split with its labels stays next to the sealed labels | the AIOps layer reads the repository |
 | Scoring the test set needs `--final` | it is scored once, in week 10 (gate G3) |
 
-**Gate G2, step by step** (about 6 days of laptop time, nearly all unattended):
+**Recording in sessions.** The first plan was one cluster on the laptop for six
+days. The laptop has too little memory for it, and a run that stops on day three
+starts again from nothing. GitHub Actions is free for a public repository and
+has the memory, but a job ends after 6 hours. So
+[dataset.yml](../.github/workflows/dataset.yml) records in sessions, each on a
+fresh kind cluster in its own job: 27 share the fault plan, and 14 have no
+faults and train the Isolation Forests.
 
-1. `make up`, then `make record NAME=baseline HOURS=72` with no faults, and
-   `make detector-train RECORDING=baseline`.
-2. `make dataset-run`: chaos-runner works through the catalog (~70 h) with the
-   recorder alongside. Commit the seal it writes to `eval/seals/`.
-3. `make dataset-freeze RUN=<run> RECORDING=<recording> MODEL=baseline`, and
-   commit `eval/dataset/<run>.lock.json`. That commit is gate G2.
-4. Tune on the tuning set only: `make detect RECORDING=<recording> MODEL=baseline`,
-   then `make detect-score RUN=<run> RECORDING=<recording>`.
+| Decision | Why |
+|---|---|
+| Sessions run at the same time, and stay separate in the dataset | one after the other would take over a week. Their clocks overlap, so detection, correlation, scoring and triage each go session by session: an alert in one can neither detect a fault in another nor join its incident |
+| A session records 65 minutes before its first fault, and 25 after its last | an incident needs an hour of history (the freeze drops those without), and 15 minutes of aftermath |
+| Every job draws the same plan and plays its own part | the seed is an HMAC of the workflow run's id under a secret key: the jobs need no contact, nobody outside can predict the plan, and nobody can pick a convenient one. Parts are balanced by length |
+| A fault that would not be over in time is skipped, and labelled so | better one incident fewer than one cut off half way. The freeze counts them |
+| Labels and the runner's log are encrypted before upload; recordings are not | logs and artifacts of a public repository are public. Each session also publishes its labels' head hash when it ends, and the merge checks it |
+| The cluster follows a commit, not a branch | a merge to `main` would otherwise roll out in the middle of a recording |
+| Each session is given its own hour of the day for the load | sessions start together, and the load follows the clock: without this, the baseline would only know a few hours of the day |
+
+What it costs: every incident comes from a cluster a few hours old. The slow
+burn-rate alerts look back 6 hours and 3 days, so they see a shorter history
+than in a long-lived cluster, and slow growth (a leak over days) cannot appear.
+Runners also differ a little from job to job, which one laptop would not.
+
+**Gate G2, step by step** (about 17 hours, unattended):
+
+1. Once: `make dataset-key`. It writes `~/.incidentlens/dataset.key` and stores
+   it as the repository secret `DATASET_KEY`. Without that file the labels
+   cannot be read.
+2. `make dataset-ci` starts the workflow. If a session fails, "Re-run failed
+   jobs" on the run's page repeats it. Artifacts are kept for 90 days.
+3. `make dataset-fetch GH_RUN=<id>` downloads the sessions, checks and merges
+   them into `run-<id>`. Commit the seal it writes to `eval/seals/`.
+4. `make detector-train RECORDING=run-<id>-baseline`, then
+   `make dataset-freeze RUN=run-<id> RECORDING=run-<id> MODEL=run-<id>-baseline`,
+   and commit `eval/dataset/run-<id>.lock.json`. That commit is gate G2.
+5. Tune on the tuning set only: `make detect RECORDING=run-<id> MODEL=run-<id>-baseline`,
+   then `make detect-score RUN=run-<id> RECORDING=run-<id>`.
+
+With a machine that can run the stack for six days, `make record`,
+`make dataset-run` and the same freeze still do it in one piece.
 
 `make detect-test` (in CI) checks the parts that need a cluster: the rules are
 loaded, the `aiops` account reaches what it needs and nothing else, and a chunk
@@ -326,7 +360,7 @@ Everything else is unit tested on synthetic recordings (`make aiops-unit`).
 
 Known gaps after week 6:
 
-- The dataset itself is not recorded yet; that is the 6 days above.
+- The dataset itself is not recorded yet; those are the steps above.
 - The anomaly thresholds in [`config.yaml`](../aiops/detector/config.yaml) are
   first guesses, checked only on synthetic data. Tuning them on the tuning set
   is the first use of the recording.
@@ -593,7 +627,7 @@ Known gaps after week 11:
 | Test set leaks into tuning | hashed, locked test set; tuning set only |
 | LLM API changes or rate limits | replay mode, cached responses, local model fallback |
 | Cloud bill surprise | budget alerts at $20/$50, destroy after every session, spot nodes, single NAT |
-| Laptop too small | drop Tempo, run 3 services for long recordings |
+| Laptop too small | drop Tempo; record the dataset on GitHub Actions (section 11) |
 
 ## 17. Open questions
 

@@ -13,6 +13,9 @@ An incident stays open for new alerts while it is active:
 The second rule keeps a 15-minute fault in one incident when its late alerts
 (a 5-minute `for`, a slow burn rate) come after a lull. The `hold` cap stops a
 burn-rate ticket that fires for hours from swallowing every later incident.
+
+Alerts of different sessions (recorder/store.py) come from different clusters
+and are never grouped, however close their clocks are.
 """
 
 from __future__ import annotations
@@ -57,6 +60,10 @@ class Incident:
         return sorted({a.component for a in self.alerts})
 
     @property
+    def session(self) -> str:
+        return self.alerts[0].session
+
+    @property
     def detectors(self) -> list[str]:
         return sorted({a.detector for a in self.alerts})
 
@@ -64,13 +71,23 @@ class Incident:
         return any(t - a.start <= window_s or (a.active_at(t) and t - a.start <= hold_s) for a in self.alerts)
 
     def to_dict(self) -> dict[str, Any]:
-        return {"id": self.id, "opened": iso(self.opened), "closed": iso(self.closed),
+        return {"id": self.id, **({"session": self.session} if self.session else {}), "opened": iso(self.opened), "closed": iso(self.closed),
                 "components": self.components, "detectors": self.detectors, "alert_count": len(self.alerts),
                 "alerts": [a.to_dict() for a in sorted(self.alerts, key=lambda a: a.start)]}
 
 
 def correlate(alerts: Iterable[Alert], graph: ServiceGraph, *, window_s: float = WINDOW_SECONDS,
               hold_s: float = HOLD_SECONDS) -> list[Incident]:
+    by_session: dict[str, list[Alert]] = {}
+    for a in alerts:
+        by_session.setdefault(a.session, []).append(a)
+    incidents = [inc for s in sorted(by_session) for inc in _correlate(by_session[s], graph, window_s, hold_s)]
+    for n, inc in enumerate(incidents, start=1):
+        inc.id = f"inc-{n:04d}"
+    return incidents
+
+
+def _correlate(alerts: list[Alert], graph: ServiceGraph, window_s: float, hold_s: float) -> list[Incident]:
     open_: list[Incident] = []
     done: list[Incident] = []
     for alert in sorted(alerts, key=lambda a: (a.start, a.component, a.name)):
@@ -89,10 +106,7 @@ def correlate(alerts: Iterable[Alert], graph: ServiceGraph, *, window_s: float =
                 target.alerts.extend(other.alerts)
                 open_.remove(other)
         target.alerts.append(alert)
-    incidents = sorted(done + open_, key=lambda inc: inc.opened)
-    for n, inc in enumerate(incidents, start=1):
-        inc.id = f"inc-{n:04d}"
-    return incidents
+    return sorted(done + open_, key=lambda inc: inc.opened)
 
 
 def select(alerts: Iterable[Alert], detectors: Iterable[str]) -> list[Alert]:

@@ -18,7 +18,7 @@ from .catalog import Catalog, Fault, render
 from .cluster import Cluster, ClusterError
 from .injectors import ImageRelease, Injection, injector_for, new_tag
 from .labels import LabelWriter
-from .schedule import BENIGN, FAULT, FAULT_FREE, Item
+from .schedule import BENIGN, FAULT, FAULT_FREE, SKIPPED, Item, estimate_s
 
 
 def utcnow() -> datetime:
@@ -199,17 +199,25 @@ class Runner:
                 "end": iso(self.clock()), "details": details}
 
     # --- a whole run ------------------------------------------------------------
-    def run(self, items: list[Item], writer: LabelWriter, run_id: str, seed: int) -> str:
+    def run(self, items: list[Item], writer: LabelWriter, run_id: str, seed: int, *,
+            until: datetime | None = None, extra: dict[str, Any] | None = None) -> str:
+        """Every item in turn. With `until` (a session on GitHub Actions), an item
+        that would not be over by then is skipped, and labelled as skipped."""
         previous = signal.signal(signal.SIGTERM, _raise_interrupted)
         try:
             writer.write({
                 "kind": "run-start", "run": run_id, "seed": seed, "at": iso(self.clock()),
                 "catalog_sha256": hashlib.sha256(self.catalog.path.read_bytes()).hexdigest(),
                 "plan": [i.to_dict() for i in items],
+                **(extra or {}),
             })
             for n, item in enumerate(items, start=1):
                 self.log(f"[{n}/{len(items)}] {item.kind} {item.id}")
                 self.current = None
+                if until is not None and self.clock() + timedelta(seconds=estimate_s(item)) > until:
+                    self.log("  skipped: not enough time left")
+                    writer.write({"kind": SKIPPED, "item": item.id, "planned": item.to_dict()})
+                    continue
                 if item.kind == FAULT:
                     healthy = self.wait_until(lambda: not self.health_problems(), self.recovery_timeout_s)
                     if healthy is None:
@@ -221,7 +229,10 @@ class Runner:
                     label = self.quiet(item)
                 writer.write(label)
                 self.current = None
-                self.sleep(item.gap_s)
+                if until is None:
+                    self.sleep(item.gap_s)
+                elif n < len(items):
+                    self.sleep(max(0.0, min(item.gap_s, (until - self.clock()).total_seconds())))
             writer.write({"kind": "run-end", "run": run_id, "at": iso(self.clock())})
         except (Interrupted, KeyboardInterrupt):
             if self.current is not None:

@@ -97,3 +97,51 @@ def verify(path: Path, expected_head: str | None = None) -> tuple[int, str]:
 def read(path: Path) -> list[dict[str, Any]]:
     verify(path)
     return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+# --- one run, many sessions -------------------------------------------------------
+def merge(writer: LabelWriter, run: str, sessions: dict[str, tuple[Path, str]], *,
+          allow_missing: bool = False) -> dict[str, Any]:
+    """The sessions' labels as one run: name -> (labels.jsonl, its published head).
+
+    Every session has its own chain, sealed when its job ended. Each is checked
+    against its head, and the merged chain starts with all of them, so the merged
+    head pins the originals too. Nothing in it depends on when or where it was
+    merged: the same sessions always give the same head. Returns the seal.
+    """
+    if writer.count:
+        raise SealError(f"{writer.path} already has labels")
+    starts: dict[str, dict[str, Any]] = {}
+    bodies: dict[str, list[dict[str, Any]]] = {}
+    heads = []
+    for name in sorted(sessions):
+        path, head = sessions[name]
+        count, _ = verify(path, head)
+        records = read(path)
+        start = records[0] if records else {}
+        if start.get("kind") != "run-start" or start.get("run") != run or start.get("session") != name:
+            raise SealError(f"{path} is not session {name} of {run}")
+        starts[name], bodies[name] = start, records[1:]
+        heads.append({"session": name, "records": count, "head_sha256": head})
+    if not starts:
+        raise SealError(f"no sessions of {run}")
+    first = next(iter(starts.values()))
+    for key in ("seed", "catalog_sha256", "of"):
+        if len({s.get(key) for s in starts.values()}) != 1:
+            raise SealError(f"the sessions do not agree on {key}: they are not one run")
+    missing = sorted({f"s{k:02d}" for k in range(1, int(first["of"]) + 1)} - set(starts))
+    if missing and not allow_missing:
+        raise SealError(f"sessions missing: {', '.join(missing)}. Re-run their jobs, or merge without them "
+                        f"(--allow-missing), which the labels then say")
+    ends = [r["at"] for body in bodies.values() for r in body if r.get("kind") == "run-end"]
+    started = min(s["at"] for s in starts.values())
+    writer.write({"kind": "run-start", "run": run, "seed": first["seed"], "at": started,
+                  "catalog_sha256": first["catalog_sha256"], "sessions": heads, "missing_sessions": missing})
+    for name, body in bodies.items():
+        for r in body:
+            if r.get("kind") != "run-end":
+                writer.write({**{k: v for k, v in r.items() if k not in ("seq", "prev")}, "session": name})
+    ended = max(ends, default=started)
+    writer.write({"kind": "run-end", "run": run, "at": ended})
+    return {"run": run, "started": started, "ended": ended, "records": writer.count,
+            "head_sha256": writer.head, "sessions": heads, "missing_sessions": missing}

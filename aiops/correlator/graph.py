@@ -8,7 +8,8 @@ import numpy as np
 import yaml
 
 from detector.alerts import COMPONENTS
-from detector.series import Frame
+from detector.series import Frame, load
+from recorder.store import Recording
 
 STATIC_GRAPH = Path(__file__).with_name("graph.yaml")
 
@@ -45,6 +46,13 @@ class ServiceGraph:
             if edge not in self.edges:
                 new.add(edge)
                 self.edges.add(edge)
+        return new
+
+    def add_recording(self, recording: Recording) -> set[frozenset[str]]:
+        """Add what Tempo saw in a recording, every session of it. Returns the new edges."""
+        new: set[frozenset[str]] = set()
+        for _, part in recording.sessions():
+            new |= self.add_observed(load(part.chunks())[0])
         return new
 
     def directed(self) -> list[tuple[str, str]]:

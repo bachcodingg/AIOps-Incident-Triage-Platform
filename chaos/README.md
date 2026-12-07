@@ -14,6 +14,7 @@ the AIOps layer cannot read it.
 make chaos-list                 # the catalog
 make chaos-test FAULT=F05       # dry run: inject once, prove the symptom, wait for recovery
 make chaos-run                  # dataset run: every fault 5 times at random, ~70 h (week 6)
+make dataset-ci                 # the same in sessions on GitHub Actions, ~17 h
 make chaos-cleanup              # undo what an interrupted run left behind
 make chaos-unit                 # unit tests and catalog validation, no cluster
 ```
@@ -91,6 +92,12 @@ Sealed means:
    from it; targets and intensities are rotated so that 5 repeats cover all of
    them rather than whatever the dice picked.
 
+A dataset run on GitHub Actions ([dataset.yml](../.github/workflows/dataset.yml))
+is split into sessions, `chaos-runner session`, each on its own cluster. There
+the labels and the runner's log leave the job only encrypted, the seed comes
+from a secret key, and `chaos-runner merge` joins the sessions' labels into one
+chain after checking each against the head its job published.
+
 What still leaks, and is handled in week 6: the canary analysis runs and
 Rollout events of a bad release (also present for benign ones), and Kubernetes
 events in `shopsearch` such as a pod's image changing to `pause` under F10.
@@ -108,7 +115,7 @@ touch the chaos layer or the fault flags.
 
 ## Not done yet
 
-- A recorded dataset: `make chaos-run` for ~70 hours is week 6.
+- A recorded dataset: [docs/design.md](../docs/design.md#11-detection-and-correlation-week-6), section 11.
 - Cloud injection. Image releases build on the local Docker host and load into
   kind, and F14 stops a kind node; on EKS a bad release would go through the
   real release pipeline and F14 would terminate an instance. Neither is

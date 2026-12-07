@@ -70,7 +70,7 @@ def match(items: list[dict[str, Any]], incidents: list[dict[str, Any]]) -> list[
     out = []
     for item in (i for i in items if i["kind"] == FAULT):
         s = parse_time(item["start"])
-        hit = min((inc for inc in incidents if s <= parse_time(inc["opened"]) <= s + DETECT_WITHIN_S),
+        hit = min((inc for inc in incidents if inc.get("session", "") == item.get("session", "") and s <= parse_time(inc["opened"]) <= s + DETECT_WITHIN_S),
                   key=lambda inc: parse_time(inc["opened"]), default=None)
         out.append((item, hit))
     return out
@@ -118,7 +118,7 @@ def run_set(recording: Recording, items: list[dict[str, Any]], incidents: list[d
             else:
                 if budget and variant != "B2":
                     budget.check(f"{variant} s{seed} {inc['id']}")
-                run = triage_incident(recording, inc, variant, seed=seed, **triage_kwargs)
+                run = triage_incident(recording.session(inc.get("session", "")), inc, variant, seed=seed, **triage_kwargs)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps(run, indent=1, default=str) + "\n", encoding="utf-8")
             if budget:

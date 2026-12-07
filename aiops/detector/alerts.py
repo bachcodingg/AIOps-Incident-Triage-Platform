@@ -67,6 +67,7 @@ class Alert:
     severity: str = ""
     labels: dict[str, str] = field(default_factory=dict)
     score: float | None = None  # anomaly score at its peak, for anomaly alerts
+    session: str = ""           # of a recording that is a set of sessions; their clocks overlap
 
     @property
     def key(self) -> tuple:
@@ -79,6 +80,8 @@ class Alert:
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["start"], d["end"] = iso(self.start), iso(self.end)
+        if not self.session:
+            del d["session"]
         return d
 
     @classmethod

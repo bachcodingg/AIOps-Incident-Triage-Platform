@@ -118,10 +118,13 @@ def _prepare(model: ComponentModel, x: np.ndarray) -> np.ndarray:
     return (x - model.center) / model.scale
 
 
-def train_iforest(frame: Frame, cfg: dict[str, Any], seed: int = 0) -> dict[str, ComponentModel]:
+def train_iforest(frames: Frame | list[Frame], cfg: dict[str, Any], seed: int = 0) -> dict[str, ComponentModel]:
+    """One forest per component, on every frame (session) together."""
+    frames = [frames] if isinstance(frames, Frame) else frames
     models = {}
     for component in ANOMALY_COMPONENTS:
-        feats = all_features(frame, component)
+        parts = [all_features(f, component) for f in frames]
+        feats = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
         names = sorted(k for k, v in feats.items() if np.mean(~np.isnan(v)) >= 0.5)
         if not names:
             continue

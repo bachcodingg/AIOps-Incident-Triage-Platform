@@ -12,7 +12,6 @@ import sys
 from pathlib import Path
 
 from detector.alerts import DETECTORS, read_alerts, write_jsonl
-from detector.series import load
 from recorder.store import Recording, resolve
 
 from .correlate import HOLD_SECONDS, VARIANTS, WINDOW_SECONDS, correlate, select
@@ -41,8 +40,7 @@ def main(argv: list[str] | None = None) -> int:
 
     graph = ServiceGraph.load(Path(args.graph))
     if args.recording and not args.static_graph:
-        frame, _ = load(Recording(rec_dir).chunks())
-        new = graph.add_observed(frame)
+        new = graph.add_recording(Recording(rec_dir))
         print(f"service graph: {len(graph.edges)} edges, {len(graph.observed)} seen by Tempo"
               + (f", new: {', '.join(' -- '.join(sorted(e)) for e in new)}" if new else ""))
     detectors = args.detectors or VARIANTS[args.variant]

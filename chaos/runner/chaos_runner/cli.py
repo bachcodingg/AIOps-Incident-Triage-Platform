@@ -3,6 +3,8 @@
   chaos-runner list                      the catalog
   chaos-runner inject F05 --check        one fault now, and prove its symptom (the dry run)
   chaos-runner run                       a dataset run: the whole catalog at random times
+  chaos-runner session --session 3 --of 27   one part of a dataset run (GitHub Actions)
+  chaos-runner merge --run RUN --dir DIR     the sessions' labels as one run
   chaos-runner verify labels.jsonl       check a labels file against its published head
   chaos-runner cleanup                   undo what an interrupted run left behind
 """
@@ -22,9 +24,9 @@ from pathlib import Path
 from .catalog import Catalog, CatalogError, parse_duration, render
 from .cluster import Cluster
 from .injectors import cleanup
-from .labels import DEFAULT_LABELS_DIR, LabelWriter, SealError, verify
+from .labels import DEFAULT_LABELS_DIR, LabelWriter, SealError, merge, verify
 from .runner import Runner, iso
-from .schedule import FAULT, Item, plan, summary
+from .schedule import FAULT, Item, plan, session_seed, sessions, summary
 
 
 def _cluster(args: argparse.Namespace) -> Cluster:
@@ -127,6 +129,40 @@ def cmd_run(args: argparse.Namespace, catalog: Catalog) -> int:
     return 0
 
 
+def cmd_session(args: argparse.Namespace, catalog: Catalog) -> int:
+    if not 1 <= args.session <= args.of:
+        raise CatalogError(f"session {args.session} of {args.of}")
+    seed = session_seed(os.getenv(args.key_env, ""), args.run)
+    items = plan(catalog, seed, faults=args.faults, repeats=args.repeats, fault_free=args.fault_free, benign=args.benign)
+    mine = sessions(items, args.of)[args.session - 1]
+    name = f"s{args.session:02d}"
+    writer = LabelWriter(Path(args.labels_dir) / name)
+    if writer.count:
+        raise SealError(f"{writer.path} already has labels; a session starts from nothing")
+    until = datetime.fromisoformat(args.until.replace("Z", "+00:00"))
+    print(f"{args.run} {name} of {args.of}: {summary(mine)}; until {iso(until)}")
+    extra = {"session": name, "of": args.of, "attempt": args.attempt}
+    try:
+        Runner(_cluster(args), catalog, poll_s=args.poll).run(mine, writer, args.run, seed, until=until, extra=extra)
+    finally:
+        seal = {"run": args.run, "session": name, "of": args.of, "records": writer.count, "head_sha256": writer.head}
+        Path(args.seal_out).write_text(json.dumps(seal, indent=1) + "\n", encoding="utf-8")
+    return 0
+
+
+def cmd_merge(args: argparse.Namespace, catalog: Catalog) -> int:
+    found = {}
+    for seal_path in sorted(Path(args.dir).glob("s*/seal.json")):
+        seal = json.loads(seal_path.read_text(encoding="utf-8"))
+        found[seal["session"]] = (seal_path.with_name("labels.jsonl"), seal["head_sha256"])
+    seal = merge(LabelWriter(Path(args.labels_dir) / args.run), args.run, found, allow_missing=args.allow_missing)
+    Path(args.seal_out).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.seal_out).write_text(json.dumps(seal, indent=1) + "\n", encoding="utf-8")
+    print(f"{args.run}: {len(found)} sessions, {seal['records']} records, head {seal['head_sha256']}")
+    print(f"wrote the public seal to {args.seal_out}; commit it")
+    return 0
+
+
 def cmd_verify(args: argparse.Namespace, catalog: Catalog) -> int:
     expected = args.head
     if args.seal:
@@ -185,6 +221,29 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--seal-out", help="where to write the public seal (run id, record count, head hash)")
     s.set_defaults(func=cmd_run)
 
+    s = sub.add_parser("session", help="one part of a dataset run, on its own cluster (GitHub Actions)")
+    s.add_argument("--run", required=True, help="the run's id, the same in every session")
+    s.add_argument("--session", type=int, required=True)
+    s.add_argument("--of", type=int, required=True)
+    s.add_argument("--until", required=True, help="ISO time; an item that would end later is skipped")
+    s.add_argument("--key-env", default="DATASET_KEY", help="environment variable with the secret the seed comes from")
+    s.add_argument("--attempt", type=int, default=int(os.getenv("GITHUB_RUN_ATTEMPT", "1")))
+    s.add_argument("--faults", type=lambda v: v.split(","), default=None)
+    s.add_argument("--repeats", type=int, default=None)
+    s.add_argument("--fault-free", type=int, default=None)
+    s.add_argument("--benign", type=int, default=None)
+    s.add_argument("--labels-dir", required=True)
+    s.add_argument("--seal-out", required=True)
+    s.set_defaults(func=cmd_session)
+
+    s = sub.add_parser("merge", help="the sessions' sealed labels as one run")
+    s.add_argument("--run", required=True)
+    s.add_argument("--dir", required=True, help="holds sNN/labels.jsonl and sNN/seal.json")
+    s.add_argument("--labels-dir", default=str(DEFAULT_LABELS_DIR))
+    s.add_argument("--seal-out", required=True)
+    s.add_argument("--allow-missing", action="store_true", help="merge although some sessions are missing")
+    s.set_defaults(func=cmd_merge)
+
     s = sub.add_parser("verify", help="check a labels file's hash chain")
     s.add_argument("labels")
     s.add_argument("--head", help="the published head hash")
@@ -200,6 +259,6 @@ def main(argv: list[str] | None = None) -> int:
     try:
         catalog = Catalog.load(args.catalog) if args.catalog else Catalog.load()
         return args.func(args, catalog)
-    except (CatalogError, SealError) as exc:
+    except (CatalogError, SealError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
