@@ -13,7 +13,9 @@
 # (chaos/README.md#sealed-ground-truth).
 
 version: 1
-
+# A dataset run (week 6): every fault `repeats` times with its intensities
+# cycled and targets drawn at random, plus fault-free windows, in random order.
+# 14 x 5 = 70 incidents and 20 fault-free windows take about 70 hours.
 
 schedule:
   repeats: 5
