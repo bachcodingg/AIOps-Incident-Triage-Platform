@@ -1,4 +1,5 @@
-
+# EKS, for recorded sessions. `make destroy` removes the load balancer and the
+# volumes before Terraform runs, because Terraform does not know about them.
 storageClass: {create: true, name: gp3}
 
 # Loki's chunks go to the iam module's S3 bucket, through its IRSA role.
