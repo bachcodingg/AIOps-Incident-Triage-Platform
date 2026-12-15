@@ -1,0 +1,95 @@
+{
+ "format": 1,
+ "run": "run-47840015674",
+ "frozen_at": "2026-12-11T10:28:50Z",
+ "labels": {
+  "records": 107,
+  "head_sha256": "b2a4997ceebf103a62cd8fa9762f3281a28338547fcd0ae3dc68d7368d0ad207",
+  "seal": "run-47840015674.json"
+ },
+ "recording": {
+  "name": "run-47840015674",
+  "sessions": 27,
+  "chunks": 1205,
+  "from": "2026-12-07T14:30:00Z",
+  "to": "2026-12-08T17:30:00Z",
+  "queries_sha256": "5d91c529db664ae6adbf91127739171d6e308b1192dfcb18615073e30c4a6593",
+  "sha256": "ef014caf29c9e7cbd05f7d1d3285772f2be5aa84cbbd10e33df1d7d1e8a58567"
+ },
+ "split": {
+  "seed": "first 16 hex digits of the labels head",
+  "tuning_per_fault": 2,
+  "tuning": {
+   "incidents": 28,
+   "fault_free_windows": 8,
+   "benign_releases": 6
+  },
+  "test": {
+   "incidents": 42,
+   "fault_free_windows": 12,
+   "benign_releases": 9
+  },
+  "by_fault": {
+   "F11": {
+    "tuning": 2,
+    "test": 3
+   },
+   "F07": {
+    "tuning": 2,
+    "test": 3
+   },
+   "F05": {
+    "tuning": 2,
+    "test": 3
+   },
+   "F04": {
+    "tuning": 2,
+    "test": 3
+   },
+   "F14": {
+    "tuning": 2,
+    "test": 3
+   },
+   "F03": {
+    "tuning": 2,
+    "test": 3
+   },
+   "F13": {
+    "tuning": 2,
+    "test": 3
+   },
+   "F01": {
+    "tuning": 2,
+    "test": 3
+   },
+   "F06": {
+    "tuning": 2,
+    "test": 3
+   },
+   "F12": {
+    "tuning": 2,
+    "test": 3
+   },
+   "F09": {
+    "tuning": 2,
+    "test": 3
+   },
+   "F02": {
+    "tuning": 2,
+    "test": 3
+   },
+   "F10": {
+    "tuning": 2,
+    "test": 3
+   },
+   "F08": {
+    "tuning": 2,
+    "test": 3
+   }
+  }
+ },
+ "excluded": {},
+ "tuning_set_sha256": "d5a622899ab4cd20653239152008d6c1730a04d8afee1f7e5c00abd21f4147bb",
+ "test_set_sha256": "88211b78c5d6c85e41923f27d361249e1c10a64725dfbc2c29a3d6fd5ea7556d",
+ "model_sha256": "3ec710398998d5d59bf6078635d0bb63d460c7dc53c75fd7786c441f3c649a92"
+}
